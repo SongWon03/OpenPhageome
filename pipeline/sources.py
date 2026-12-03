@@ -113,7 +113,7 @@ TOOLS = [
 
 LICENSE_URL = {"CC-BY-4.0": " (https://creativecommons.org/licenses/by/4.0/)",
                "CC0-1.0": " (https://creativecommons.org/publicdomain/zero/1.0/)"}
-COLS = ["source", "name", "used", "url", "retrieved", "license", "cite"]
+COLS = ["source", "name", "used", "url", "retrieved", "short", "license", "cite"]
 
 
 def sources_tsv():
@@ -165,11 +165,11 @@ Full terms, the Apache-2.0 notice and all citations are in `LICENSE.md`; a machi
 """
 
 
-def hf_card(version, data_license, readme_body):
+def hf_card(version, data_license, readme_body, repo):
     return f"""---
 license: other
 license_name: openphageome-mixed
-license_link: {version}/LICENSE.md
+license_link: https://huggingface.co/datasets/{repo}/blob/main/{version}/LICENSE.md
 pretty_name: OpenPhageome
 tags:
 - biology

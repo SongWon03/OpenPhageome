@@ -28,6 +28,7 @@ Baltimore
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,7 +51,7 @@ CLASS_BALT = {"Caudoviricetes": "I", "Tectiliviricetes": "I", "Microviricetes": 
 
 GENOME_COLS = (["opg_id", "accession", "source", "description", "length", "gc",
                 "complete_rule", "phage_basis", "baltimore", "baltimore_basis", "genome_type"] + TAX +
-               ["taxonomy_status", "isolation_host", "phage_host", "sample_host", "host_domain", "host_method",
+               ["taxonomy_status", "isolation_host", "phage_host", "host_genus", "n_host_genera", "sample_host", "host_domain", "host_method",
                 "lab_host", "lifestyle", "isolation_source", "geo_location", "collection_date", "release_date",
                 "n_sequences", "n_records", "sources", "metadata"])
 RECORD_COLS = (["accession", "opg_id", "genome_role", "in_complete_set", "status", "removed_step", "removed_reason",
@@ -91,7 +92,7 @@ def compress(path, threads):
     return gz
 
 
-INT_COLS = {"length", "n_non_acgt", "n_sequences", "n_records", "n_accessions"}
+INT_COLS = {"length", "n_non_acgt", "n_sequences", "n_records", "n_accessions", "n_host_genera"}
 FLOAT_COLS = {"gc"}
 
 
@@ -110,6 +111,36 @@ def to_parquet(tsv, out, cols):
                              strings_can_be_null=False))
     pq.write_table(tbl, out, compression="zstd")
     return True
+
+# 웹이 accession으로 찾을 때 읽는 가벼운 표 (all/records의 일부 칸)
+INDEX_COLS = ["accession", "acc_key", "source", "sub_source", "opg_id", "genome_role", "in_complete_set", "status",
+              "removed_step", "removed_reason", "complete", "complete_rule", "length", "not_in_set_reason"]
+_NOT_GENUS = {"bacteria", "bacterium", "uncultured", "unclassified", "unidentified", "environmental", "marine", "candidate",
+              "endosymbiont", "symbiont", "unknown", "metagenome", "synthetic", "mixed", "firmicutes", "human", "gut"}
+_NOT_GENUS_SUFFIX = ("aceae", "ales", "ota", "bacteria", "mycetes", "proteobacteria", "oidetes", "idae", "ineae")
+
+
+def host_genus(r):
+    """phage_host에서 속 이름. GTDB 계통(g__…)이면 그 칸, 이름이면 첫 단어. 속을 알 수 없으면 ''.
+    GTDB 접미사(Bacillus_A)는 떼어 묶는다. GPD의 host는 family까지만 있어 속이 없다."""
+    s = (r.get("phage_host") or "").strip()
+    if not s:
+        return ""
+    if "g__" in s:
+        m = re.search(r"g__([^;]*)", s)
+        g = m.group(1).strip() if m else ""
+    elif "__" in s or "/" in s:
+        return ""                                   # 속 칸이 없는 계통 문자열 (GPD: phylum/class/order/family)
+    else:
+        w = re.sub(r"[\[\]'\"]", "", s).split()
+        while w and w[0].lower() in ("candidatus", "uncultured", "unclassified", "unidentified"):
+            w = w[1:]
+        g = w[0] if w else ""
+    g = re.sub(r"_[A-Z]+$", "", g)
+    if not re.fullmatch(r"[A-Z][a-z]{2,}", g) or g.lower() in _NOT_GENUS or g.lower().endswith(_NOT_GENUS_SUFFIX):
+        return ""
+    return g
+
 
 SEQ_COLS = ["seq_key", "length", "gc", "n_non_acgt", "complete", "complete_by", "phage_basis", "in_complete_set",
             "not_in_set_reason", "opg_id", "genome_role", "rep_accession", "rep_source", "n_accessions", "sources"]
@@ -161,6 +192,7 @@ def main():
     ap.add_argument("--threads", type=int, default=int(os.environ.get("THREADS", 40)))
     ap.add_argument("--data-license", default="CC-BY-4.0", help="OpenPhageome이 만든 부분의 라이선스")
     ap.add_argument("--holder", default="The OpenPhageome authors", help="저작권자 표기")
+    ap.add_argument("--hf-repo", default="CSBL-at-Korea-University/OpenPhageome", help="HF dataset repo (dataset card 링크용)")
     a = ap.parse_args()
     R = a.root
     a.out.mkdir(parents=True, exist_ok=True)
@@ -238,6 +270,12 @@ def main():
             meta["host_from"] = f"{hr['source']}:{hr['accession']}"
             if hr is not rep:
                 stats["host filled from other record"] += 1
+        genera = [g for g in (host_genus(r) for r in recs) if g]
+        row["host_genus"] = (host_genus(hr) if hr else "") or (genera[0] if genera else "")
+        row["n_host_genera"] = len(set(genera))
+        if len(set(genera)) > 1:
+            meta["host_genera"] = sorted(set(genera))
+        stats[f"host_genus: {'assigned' if row['host_genus'] else 'known host, no genus' if hr else 'no host'}"] += 1
         sr = next((r for r in recs if r.get("sample_host")), None)
         row["sample_host"] = sr["sample_host"] if sr else ""
         if sr is not None and sr is not rep:
@@ -301,9 +339,16 @@ def main():
     write_tsv(C / "members.tsv", list(clus.values()), ["seq_key", "opg_id", "role", "linked_to", "length"])
     rec_tsv = A / "records.tsv"
     write_tsv(rec_tsv, records, RECORD_COLS)
+    idx_tsv = A / "record_index.tsv"
+    write_tsv(idx_tsv, ({**r, "acc_key": re.sub(r"\.\d+$", "", r["accession"]).lower(),
+                         "not_in_set_reason": useq[r["seq_key"]]["not_in_set_reason"] if r["seq_key"] else ""}
+                        for r in records), INDEX_COLS)
     pq_ok = all([to_parquet(C / "genomes.tsv", C / "genomes.parquet", GENOME_COLS),
                  to_parquet(A / "sequences.tsv", A / "sequences.parquet", SEQ_COLS),
-                 to_parquet(rec_tsv, A / "records.parquet", RECORD_COLS)])
+                 to_parquet(rec_tsv, A / "records.parquet", RECORD_COLS),
+                 to_parquet(idx_tsv, A / "record_index.parquet", INDEX_COLS)])
+    if pq_ok:
+        idx_tsv.unlink()
     compress(rec_tsv, a.threads)
     link(R / "step3/unique.fasta.gz", A / "sequences.fasta.gz")
     link(R / "step5/genomes.fasta.gz", C / "genomes.fasta.gz")
@@ -344,6 +389,9 @@ def main():
         "md comparison": s4["md comparison (records, complete + basis, before cross-source dedup)"],
         "by_source": {k: dict(v) for k, v in by_src.items()},
         "prefilter_not_in_records": {s: v.get("prefilter_total", 0) for s, v in s2.items()},
+        "criteria": criteria,
+        "host_genus_by_source": {src: dict(Counter("assigned" if g["host_genus"] else "none" for g in genomes if g["source"] == src))
+                                 for src in SRC_PRI},
         "dedup_params": s5["params"],
         "parquet": pq_ok,
         "checks": dict(stats),
@@ -355,7 +403,7 @@ def main():
     (a.out / "LICENSE.md").write_text(sources.license_md(a.version, a.data_license, a.holder), encoding="utf-8")
     (a.out / "licenses").mkdir(exist_ok=True)
     shutil.copy2(Path(__file__).resolve().parent.parent / "licenses" / "Apache-2.0.txt", a.out / "licenses" / "Apache-2.0.txt")
-    (a.out / "hf_dataset_card.md").write_text(sources.hf_card(a.version, a.data_license, body), encoding="utf-8")
+    (a.out / "hf_dataset_card.md").write_text(sources.hf_card(a.version, a.data_license, body, a.hf_repo), encoding="utf-8")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 
@@ -389,6 +437,7 @@ Training subsets are drawn from the complete set with `opg_export.py` (a SQL con
 | `all/records.parquet`, `.tsv.gz` | source accession | all source metadata, exclusion reason, complete, complete-set membership, opg_id |
 | `all/sequences.parquet`, `.tsv` | unique sequence | complete, n_non_acgt, bacterial-virus basis, why not in the complete set |
 | `all/sequences.fasta.gz` | unique sequence | header = seq_key |
+| `all/record_index.parquet` | source accession | accession → opg_id and status; the web page uses it to look up any accession |
 | `columns.tsv` | column | description of every column |
 | `LICENSE.md`, `SOURCES.tsv`, `licenses/` | source | terms of each source, Apache-2.0 notice, citations |
 
@@ -442,6 +491,16 @@ before cross-source de-duplication):
 |---|---:|---:|---:|---:|---:|
 {src}
 
+## Known limitations
+- **Segmented dsRNA phages (Cystoviridae, Baltimore group III) are not included.** They were not part of the NCBI
+  download, and the lineage rule does not accept class Vidaverviricetes, so the few metagenome records were removed
+  (reason `taxon` in `all/records`). Their genomes have three segments, while one sequence is one genome here.
+  Baltimore groups V, VI and VII have no known bacterial viruses.
+- Completeness is each source's own annotation; CheckV and geNomad were not re-run on the merged set.
+- Hosts of metagenome-derived records are predictions; `host_method` says how each was assigned.
+- `baltimore` is empty when neither a molecule type nor an ICTV class is known ({s['checks'].get('baltimore basis: none', 0):,} genomes).
+- `lifestyle` comes from PhageScope annotations only.
+
 ## Condition-based download
 ```
 pip install duckdb
@@ -472,6 +531,8 @@ realm..species\tcomplete/genomes, all/records\ttaxonomy ranks (NCBI taxdump for 
 taxonomy_status\tcomplete/genomes, all/records\tassigned (class known) / unverified
 isolation_host\tcomplete/genomes, all/records\thost exactly as written in the source record
 phage_host\tcomplete/genomes, all/records\tbacterial or archaeal host of the phage
+host_genus\tcomplete/genomes\tgenus of the phage host (GTDB suffixes such as _A removed); empty when the source gives the host only above genus
+n_host_genera\tcomplete/genomes\tnumber of distinct host genera among the merged records
 sample_host\tcomplete/genomes, all/records\teukaryote the sample came from (e.g. Homo sapiens)
 host_domain\tcomplete/genomes, all/records\tBacteria / Archaea / Eukaryota / NA
 host_method\tcomplete/genomes, all/records\thow the source assigned the host (GenBank host field, iPHoP, CRISPR …)

@@ -3,73 +3,212 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f68d3c">
+<meta name="description" content="OpenPhageome: complete, non-redundant bacteriophage genomes from five public databases, with every source record's metadata. Filter in the browser, download the same selection from the command line.">
 <title>OpenPhageome</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="preload" as="font" type="font/woff2" href="fonts/ibm-plex-sans-latin-400-normal.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/bricolage-grotesque-latin-wght-normal.woff2" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://huggingface.co" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
+
 <header class="top">
-  <div class="wrap">
-    <h1>OpenPhageome <span id="ver" class="ver"></span></h1>
-    <p class="lede">Complete, non-redundant bacteriophage genomes from NCBI Virus, PhageScope, MGV, GPD and OpenGenome2,
-      with every source record's metadata kept. Choose conditions, inspect the table, then download the same selection
-      in the browser or from the command line.</p>
-    <div class="stats" id="stats"></div>
-    <nav class="links" id="links"></nav>
+  <div class="wrap topbar">
+    <a class="brand" href="#/browse" translate="no">
+      <svg class="mark" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+        <path d="M33 30c2.300.200 3 2.300 5.200 1.600" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <rect x="2.500" y="24" width="31" height="13" rx="6.500" fill="#fff" stroke="currentColor" stroke-width="2.200"/>
+        <g fill="none" stroke="#6495ed" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 24.500c0 3-4.500 1.800-4.500 4.500s6 1.200 6 3.800" stroke-width="1.900"/>
+          <path d="M14.800 22h6.400M14.800 22l-4.600-3.400L8 24M21.200 22l4.600-3.400L28 24" stroke-width="3"/>
+          <path d="M18 16.500V23" stroke-width="3.600" stroke-linecap="butt"/>
+          <path d="M18 2.500 24 6v7l-6 3.500-6-3.500V6z" fill="#6495ed" stroke-width="2"/>
+        </g>
+      </svg>
+      <span class="word">OpenPhageome</span><span class="ver" id="ver"></span>
+    </a>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#/browse" data-tab="browse">Browse</a>
+      <a href="#/subsets" data-tab="subsets">Subsets</a>
+      <a href="#/statistics" data-tab="statistics">Statistics</a>
+      <a href="#/about" data-tab="about">About</a>
+    </nav>
+    <div class="ext">
+      <a id="link-data" href="#" target="_blank" rel="noopener">Data</a>
+      <a id="link-code" href="https://github.com/SongWon03/OpenPhageome" target="_blank" rel="noopener">Code</a>
+    </div>
   </div>
 </header>
 
-<main class="wrap layout">
-  <aside class="filters" id="filters" aria-label="Filters">
-    <div class="fhead"><h2>Conditions</h2><button type="button" id="reset" class="ghost">Reset</button></div>
-    <label class="field">Search <input id="q" type="search" placeholder="opg_id, accession or description"></label>
-    <fieldset class="field"><legend>Found in</legend><div id="f-sources" class="checks"></div></fieldset>
-    <fieldset class="field"><legend>Baltimore group</legend><div id="f-baltimore" class="checks"></div></fieldset>
-    <fieldset class="field"><legend>Class</legend><div id="f-class" class="checks scroll"></div></fieldset>
-    <fieldset class="field range"><legend>Length (kb)</legend>
-      <input id="len-min" type="number" min="0" step="any" placeholder="min"> – <input id="len-max" type="number" min="0" step="any" placeholder="max"></fieldset>
-    <fieldset class="field range"><legend>GC (%)</legend>
-      <input id="gc-min" type="number" min="0" max="100" step="any" placeholder="min"> – <input id="gc-max" type="number" min="0" max="100" step="any" placeholder="max"></fieldset>
-    <label class="field">Phage host contains <input id="host" type="search" placeholder="e.g. Escherichia"></label>
-    <fieldset class="field"><legend>Lifestyle</legend><div id="f-lifestyle" class="checks"></div></fieldset>
-    <fieldset class="field"><legend>Bacterial-virus basis</legend><div id="f-basis" class="checks"></div></fieldset>
-    <details class="field"><summary>Advanced (SQL)</summary>
-      <textarea id="adv" rows="3" placeholder="e.g. family = 'Microviridae' AND n_sequences > 1"></textarea>
-      <p class="hint">Any condition on the columns of <code>complete/genomes</code>. Combined with the others by AND.</p>
-    </details>
-  </aside>
+<main id="main">
 
-  <section class="results" aria-live="polite">
-    <div class="sel">
-      <div class="selhead">
-        <p id="count" class="count">Loading…</p>
-        <div class="dl">
-          <button type="button" id="dl-tsv">Metadata (.tsv)</button>
-          <button type="button" id="dl-fa">Sequences (.fasta)</button>
+<!-- ───────────── Browse ───────────── -->
+<section id="view-browse" class="view">
+  <div class="lead">
+    <div class="wrap">
+      <h1 id="lead-title">Search complete bacteriophage genomes</h1>
+      <p class="lead-sub" id="lead-sub">Non-redundant genomes from NCBI Virus, PhageScope, MGV, GPD &amp; OpenGenome2, with every source record’s metadata.</p>
+      <label class="bigsearch">
+        <span class="sr">Search by opg_id, accession or description</span>
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="8.500" cy="8.500" r="5.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.500 4.500" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="q" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="opg_id, accession or description, e.g. Escherichia phage T4…">
+      </label>
+    </div>
+  </div>
+
+  <div class="wrap layout">
+    <aside class="filters" id="filters" aria-label="Conditions">
+      <div class="fhead"><h2>Conditions</h2><button type="button" id="reset" class="link">Clear all</button></div>
+
+      <details class="fgroup" open><summary>Found in</summary><div id="f-sources" class="facet"></div></details>
+      <details class="fgroup" open><summary>Baltimore group</summary><div id="f-baltimore" class="facet"></div></details>
+      <details class="fgroup" open><summary>Class</summary><div id="f-class" class="facet scroll"></div></details>
+      <details class="fgroup" open><summary>Genome length</summary>
+        <div class="range"><label><span class="sr">Minimum length in kb</span><input id="len-min" name="len-min" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="min…"></label>
+          <span aria-hidden="true">to</span>
+          <label><span class="sr">Maximum length in kb</span><input id="len-max" name="len-max" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="max…"></label><span class="unit">kb</span></div>
+      </details>
+      <details class="fgroup"><summary>GC content</summary>
+        <div class="range"><label><span class="sr">Minimum GC percent</span><input id="gc-min" name="gc-min" type="number" inputmode="decimal" min="0" max="100" step="any" autocomplete="off" placeholder="min…"></label>
+          <span aria-hidden="true">to</span>
+          <label><span class="sr">Maximum GC percent</span><input id="gc-max" name="gc-max" type="number" inputmode="decimal" min="0" max="100" step="any" autocomplete="off" placeholder="max…"></label><span class="unit">%</span></div>
+      </details>
+      <details class="fgroup" open id="fg-hostgenus"><summary>Host genus</summary><div id="f-hostgenus" class="facet scroll"></div>
+        <label><span class="sr">Host name contains</span><input id="host" name="host" type="search" autocomplete="off" spellcheck="false" placeholder="or host name contains, e.g. coli…"></label>
+      </details>
+      <details class="fgroup"><summary>Lifestyle</summary><div id="f-lifestyle" class="facet"></div></details>
+      <details class="fgroup"><summary>Bacterial-virus basis</summary><div id="f-basis" class="facet"></div></details>
+      <details class="fgroup"><summary>Advanced: SQL condition</summary>
+        <label><span class="sr">SQL condition on the genome table</span>
+          <textarea id="adv" name="adv" rows="3" autocomplete="off" spellcheck="false" placeholder="family = 'Microviridae' AND n_sequences > 1…"></textarea></label>
+        <p class="hint">Any condition on the columns of the genome table. Combined with the others by AND.</p>
+      </details>
+    </aside>
+
+    <section class="results" aria-label="Results">
+      <div class="selection">
+        <div class="selrow">
+          <p id="count" class="count" aria-live="polite">Loading genomes…</p>
+          <div class="actions">
+            <button type="button" id="dl-tsv" class="btn">Download Metadata</button>
+            <button type="button" id="dl-fa" class="btn">Download Sequences</button>
+            <button type="button" id="cli-toggle" class="btn ghost" aria-expanded="false" aria-controls="clipanel">Command Line</button>
+          </div>
         </div>
+        <div id="chips" class="chips" aria-label="Active conditions"></div>
+        <div id="clipanel" class="clipanel" hidden>
+          <div class="cmdrow"><span class="cmdlab">SQL condition</span><code id="where" translate="no"></code><button type="button" class="copy" data-copy="where">Copy</button></div>
+          <div class="cmdrow"><span class="cmdlab">Command</span><code id="cli" translate="no"></code><button type="button" class="copy" data-copy="cli">Copy</button></div>
+          <p class="hint">Run <code>pip install duckdb</code> once and save <a id="exporter" href="#">opg_export.py</a>. The command writes <code>sequences.fasta.gz</code>, <code>metadata.tsv</code> and <code>manifest.json</code> for exactly this selection.</p>
+        </div>
+        <p id="msg" class="msg" role="status" hidden></p>
       </div>
-      <div id="classbars" class="classbars"></div>
-      <div class="cmd">
-        <div class="cmdrow"><span class="cmdlab">Condition</span><code id="where"></code><button type="button" class="copy" data-copy="where">Copy</button></div>
-        <div class="cmdrow"><span class="cmdlab">Command line</span><code id="cli"></code><button type="button" class="copy" data-copy="cli">Copy</button></div>
-        <p class="hint">Needs <code>pip install duckdb</code> and <a id="exporter" href="#">opg_export.py</a>. Writes <code>sequences.fasta.gz</code>, <code>metadata.tsv</code> and <code>manifest.json</code> (release, condition, count, SHA-256).</p>
+      <div id="lookup" class="lookup" role="status" hidden></div>
+
+      <div class="tabletools">
+        <details class="colpick"><summary>Columns</summary><div class="colpanel"><div id="presets" class="presets" role="group" aria-label="Column sets"></div><div id="colpick" class="cols"></div></div></details>
+        <div class="pager"><button type="button" id="prev" class="btn ghost small" aria-label="Previous page">Previous</button><span id="page"></span><button type="button" id="next" class="btn ghost small" aria-label="Next page">Next</button></div>
       </div>
-      <p id="msg" class="msg" hidden></p>
+      <div class="tablewrap" id="tablewrap" tabindex="-1"><table id="tbl"><caption class="sr">Genomes matching the conditions</caption><thead></thead><tbody></tbody></table>
+        <div id="empty" class="empty" hidden><p><strong>No genome matches these conditions.</strong></p><p>Remove a condition above or <button type="button" class="link" id="empty-reset">clear all conditions</button>.</p></div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<!-- ───────────── About ───────────── -->
+<section id="view-about" class="view" hidden>
+  <div class="wrap prose">
+    <h1>About OpenPhageome</h1>
+    <p class="intro">OpenPhageome collects bacteriophage genomes from five public databases, keeps the metadata of every source record, and publishes one complete, non-redundant set that you can filter here or from the command line.</p>
+
+    <div class="figures" id="about-figures"></div>
+
+    <h2 id="layers">Two layers from one pipeline</h2>
+    <div class="twocol">
+      <div><h3>Complete set</h3><p>Complete genomes with only A, C, G and T and a stated reason to call them bacterial viruses, de-duplicated at 99% identity and across circular rotations. This is what the Browse tab shows.</p></div>
+      <div><h3>Full database</h3><p>Every source record that passed per-source curation, with its original metadata: incomplete genomes, sequences with ambiguous bases and unclassified records included, each with the reason it is not in the complete set.</p></div>
     </div>
 
-    <div class="tabletools">
-      <details class="colpick"><summary>Columns</summary><div id="colpick" class="checks cols"></div></details>
-      <div class="pager"><button type="button" id="prev" class="ghost">‹ Prev</button><span id="page"></span><button type="button" id="next" class="ghost">Next ›</button></div>
+    <h2 id="steps">How a genome gets in</h2>
+    <ol class="steps">
+      <li><strong>Collect.</strong> Each source is kept as downloaded and fixed with SHA-256 checksums.</li>
+      <li><strong>Curate per source.</strong> Prophages, concatemers, virus MAGs, archaeal and eukaryotic hosts and non-bacterial-virus lineages are removed, each with a recorded reason.</li>
+      <li><strong>Merge identical sequences.</strong> Records with the same sequence on either strand become one sequence. Ambiguous bases are counted, not dropped.</li>
+      <li><strong>Flag complete genomes.</strong> A record is complete when its source’s own completeness annotation meets the rule below. Nothing is re-predicted.</li>
+      <li><strong>Remove near-duplicates.</strong> MMseqs2 at 99% identity and coverage, then minimap2 against doubled sequences to catch circular genomes that differ only in start position.</li>
+      <li><strong>Assign stable IDs.</strong> Each genome gets an <code>opg_</code> identifier that is kept across releases.</li>
+    </ol>
+
+    <h2 id="criteria">Complete genome criterion</h2>
+    <div id="about-criteria"><p>The rules are listed in the release <a class="rel" data-rel="README.md" href="#">README</a>.</p></div>
+
+    <h2 id="sources">Sources &amp; licenses</h2>
+    <p>Sequences and source metadata keep the terms of the database they came from. Cite the sources of the records you use.</p>
+    <div class="tablewrap flat"><table id="about-sources"><thead><tr><th>Source</th><th>Retrieved</th><th>Terms</th><th>Cite</th></tr></thead><tbody><tr><td colspan="4">Loading…</td></tr></tbody></table></div>
+    <p><a class="rel" data-rel="LICENSE.md" href="#">Full terms, notices and citations</a></p>
+
+    <h2 id="limits">Known limitations</h2>
+    <ul>
+      <li>Segmented dsRNA phages (<i>Cystoviridae</i>, Baltimore group III) are not included.</li>
+      <li>Completeness is each source’s own annotation; CheckV and geNomad were not re-run on the merged set.</li>
+      <li>Hosts of metagenome-derived genomes are predictions; the <code>host_method</code> column says how each was assigned.</li>
+      <li>Lifestyle comes from PhageScope annotations only.</li>
+    </ul>
+
+    <h2 id="files">Files</h2>
+    <dl class="filelist">
+      <dt><a class="rel" data-rel="README.md" href="#">README</a></dt><dd>Criteria, counts and comparison with the earlier collection</dd>
+      <dt><a class="rel" data-rel="columns.tsv" href="#">columns.tsv</a></dt><dd>Description of every column</dd>
+      <dt><a class="rel" data-rel="complete/" href="#">complete/</a></dt><dd>Genome table, sequences and cluster members</dd>
+      <dt><a class="rel" data-rel="all/" href="#">all/</a></dt><dd>Every source record and unique sequence</dd>
+      <dt><a class="rel" data-rel="opg_export.py" href="#">opg_export.py</a></dt><dd>Command-line export</dd>
+    </dl>
+
+    <h2 id="cite">How to cite</h2>
+    <p id="about-cite">A citation for OpenPhageome will be added here with the first formal release. Until then, cite this site and the source databases above.</p>
+  </div>
+</section>
+
+<!-- ───────────── Subsets ───────────── -->
+<section id="view-subsets" class="view" hidden>
+  <div class="wrap prose wideprose">
+    <h1>Subsets</h1>
+    <p class="intro">Named selections of the complete set, each defined by one condition. Open a subset in Browse to inspect it, or run its command to download exactly the same genomes.</p>
+    <div id="subsets" aria-live="polite"><p class="none">Loading…</p></div>
+    <h2 id="make-subset">Make your own</h2>
+    <p>Set conditions in <a href="#/browse">Browse</a>, then press Command Line. The command downloads the sequences and metadata of that selection and writes a <code>manifest.json</code> with the release, the condition, the genome count and a checksum, so the same set can be rebuilt later.</p>
+  </div>
+</section>
+
+<!-- ───────────── Statistics ───────────── -->
+<section id="view-statistics" class="view" hidden>
+  <div class="wrap">
+    <div class="stathead">
+      <div><h1>Statistics</h1><p id="stat-scope-text" class="lead-sub dark"></p></div>
+      <fieldset class="seg" id="stat-scope"><legend class="sr">Genomes to summarize</legend>
+        <label><input type="radio" name="scope" value="all" checked><span>All Genomes</span></label>
+        <label><input type="radio" name="scope" value="sel"><span>Current Selection</span></label>
+      </fieldset>
     </div>
-    <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
-  </section>
+    <div id="stats" class="statgrid" aria-live="polite"></div>
+  </div>
+</section>
+
 </main>
 
 <dialog id="detail" aria-labelledby="dtitle">
-  <form method="dialog" class="dhead"><h2 id="dtitle"></h2><button class="ghost" aria-label="Close">Close</button></form>
+  <div class="dhead"><h2 id="dtitle" translate="no"></h2><form method="dialog"><button class="btn ghost small">Close</button></form></div>
   <div id="dbody"></div>
 </dialog>
+<div id="tip" class="tip" role="tooltip" hidden></div>
 
-<footer class="wrap foot" id="foot"></footer>
+<footer class="foot"><div class="wrap" id="foot"></div></footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>

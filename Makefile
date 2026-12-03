@@ -27,6 +27,7 @@ P        := pipeline
 VERSION  ?= v0.1
 DATA_LICENSE ?= CC-BY-4.0
 HOLDER   ?= The OpenPhageome authors
+HF_REPO  ?= CSBL-at-Korea-University/OpenPhageome
 MMSEQS   ?= mmseqs
 MINIMAP2 ?= minimap2
 export THREADS
@@ -115,7 +116,7 @@ release: release/$(VERSION)/summary.json
 release/$(VERSION)/summary.json: step5/genomes.tsv $(P)/step6_release.py $(P)/sources.py $(P)/opg_export.py $(P)/common.py
 > @mkdir -p release/$(VERSION)
 > $(PY) $(P)/step6_release.py --root . --version $(VERSION) --out release/$(VERSION) --threads $(THREADS) \
->     --data-license "$(DATA_LICENSE)" --holder "$(HOLDER)" \
+>     --data-license "$(DATA_LICENSE)" --holder "$(HOLDER)" --hf-repo "$(HF_REPO)" \
 >     > release/$(VERSION).log 2>&1 || (tail -20 release/$(VERSION).log; false)
 > @cat release/$(VERSION)/summary.json
 
@@ -129,15 +130,16 @@ extract: release/$(VERSION)/summary.json
 #   make serve                서버에서 바로 띄워 보기 → 노트북에서 ssh -L 8000:localhost:8000 <서버>, http://localhost:8000
 #   make site DATA_URL=… RELEASE_REF=…   GitHub Pages에 올릴 site_build/ 만들기
 PORT        ?= 8000
-DATA_URL    ?= https://huggingface.co/datasets/ORG/OpenPhageome/resolve/main/$(VERSION)/
-RELEASE_REF ?= hf://datasets/ORG/OpenPhageome/$(VERSION)
+DATA_URL    ?= https://huggingface.co/datasets/$(HF_REPO)/resolve/main/$(VERSION)/
+RELEASE_REF ?= hf://datasets/$(HF_REPO)/$(VERSION)
 DUCKDB_WASM ?= 1.33.1-dev57.0
 serve: release/$(VERSION)/summary.json
 > $(PY) $(P)/serve_site.py --site site --data release/$(VERSION) --port $(PORT)
 
 site:
 > @rm -rf site_build && mkdir -p site_build
-> cp site/index.html site/app.js site/style.css LICENSE site_build/
+> cp site/index.html site/app.js site/style.css site/logo.svg site/subsets.json LICENSE site_build/
+> cp -r site/fonts site_build/fonts
 > @printf '{\n  "data_url": "%s",\n  "release_ref": "%s",\n  "duckdb_version": "%s"\n}\n' \
 >     "$(DATA_URL)" "$(RELEASE_REF)" "$(DUCKDB_WASM)" > site_build/config.json
 > @cat site_build/config.json

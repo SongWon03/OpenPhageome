@@ -1,0 +1,23 @@
+{
+  "_how_to_add": "One entry per named subset. name = folder name for --out (letters, digits, _). where = SQL condition on complete/genomes (copy it from Browse > Command Line). links = optional list of {label, url}, e.g. the exported files on Hugging Face or the model that was trained on it. Remove \"example\": true when the entry is real.",
+  "subsets": [
+    {
+      "name": "microviricetes",
+      "title": "Microviricetes",
+      "purpose": "Every complete Microviricetes genome: small circular ssDNA phages.",
+      "where": "class = 'Microviricetes'",
+      "added": "2026-12-03",
+      "example": true,
+      "links": []
+    },
+    {
+      "name": "small_phages_10kb",
+      "title": "Small phages, 10 kb or less",
+      "purpose": "Complete genomes of 10 kb or less from any class.",
+      "where": "length <= 10000",
+      "added": "2026-12-03",
+      "example": true,
+      "links": []
+    }
+  ]
+}

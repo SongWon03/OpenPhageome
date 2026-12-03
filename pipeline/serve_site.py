@@ -22,6 +22,7 @@ mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("text/plain", ".tsv")
 mimetypes.add_type("text/markdown", ".md")
+mimetypes.add_type("font/woff2", ".woff2")
 
 
 def make_handler(site, data, duck, release_ref, test_tsv=False):
