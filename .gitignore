@@ -1,0 +1,9 @@
+raw/
+step*/
+registry/
+release/
+exports/
+site_build/
+compare_legacy/
+__pycache__/
+*.log

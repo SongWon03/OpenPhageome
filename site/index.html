@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenPhageome</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>OpenPhageome <span id="ver" class="ver"></span></h1>
+    <p class="lede">Complete, non-redundant bacteriophage genomes from NCBI Virus, PhageScope, MGV, GPD and OpenGenome2,
+      with every source record's metadata kept. Choose conditions, inspect the table, then download the same selection
+      in the browser or from the command line.</p>
+    <div class="stats" id="stats"></div>
+    <nav class="links" id="links"></nav>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <aside class="filters" id="filters" aria-label="Filters">
+    <div class="fhead"><h2>Conditions</h2><button type="button" id="reset" class="ghost">Reset</button></div>
+    <label class="field">Search <input id="q" type="search" placeholder="opg_id, accession or description"></label>
+    <fieldset class="field"><legend>Found in</legend><div id="f-sources" class="checks"></div></fieldset>
+    <fieldset class="field"><legend>Baltimore group</legend><div id="f-baltimore" class="checks"></div></fieldset>
+    <fieldset class="field"><legend>Class</legend><div id="f-class" class="checks scroll"></div></fieldset>
+    <fieldset class="field range"><legend>Length (kb)</legend>
+      <input id="len-min" type="number" min="0" step="any" placeholder="min"> – <input id="len-max" type="number" min="0" step="any" placeholder="max"></fieldset>
+    <fieldset class="field range"><legend>GC (%)</legend>
+      <input id="gc-min" type="number" min="0" max="100" step="any" placeholder="min"> – <input id="gc-max" type="number" min="0" max="100" step="any" placeholder="max"></fieldset>
+    <label class="field">Phage host contains <input id="host" type="search" placeholder="e.g. Escherichia"></label>
+    <fieldset class="field"><legend>Lifestyle</legend><div id="f-lifestyle" class="checks"></div></fieldset>
+    <fieldset class="field"><legend>Bacterial-virus basis</legend><div id="f-basis" class="checks"></div></fieldset>
+    <details class="field"><summary>Advanced (SQL)</summary>
+      <textarea id="adv" rows="3" placeholder="e.g. family = 'Microviridae' AND n_sequences > 1"></textarea>
+      <p class="hint">Any condition on the columns of <code>complete/genomes</code>. Combined with the others by AND.</p>
+    </details>
+  </aside>
+
+  <section class="results" aria-live="polite">
+    <div class="sel">
+      <div class="selhead">
+        <p id="count" class="count">Loading…</p>
+        <div class="dl">
+          <button type="button" id="dl-tsv">Metadata (.tsv)</button>
+          <button type="button" id="dl-fa">Sequences (.fasta)</button>
+        </div>
+      </div>
+      <div id="classbars" class="classbars"></div>
+      <div class="cmd">
+        <div class="cmdrow"><span class="cmdlab">Condition</span><code id="where"></code><button type="button" class="copy" data-copy="where">Copy</button></div>
+        <div class="cmdrow"><span class="cmdlab">Command line</span><code id="cli"></code><button type="button" class="copy" data-copy="cli">Copy</button></div>
+        <p class="hint">Needs <code>pip install duckdb</code> and <a id="exporter" href="#">opg_export.py</a>. Writes <code>sequences.fasta.gz</code>, <code>metadata.tsv</code> and <code>manifest.json</code> (release, condition, count, SHA-256).</p>
+      </div>
+      <p id="msg" class="msg" hidden></p>
+    </div>
+
+    <div class="tabletools">
+      <details class="colpick"><summary>Columns</summary><div id="colpick" class="checks cols"></div></details>
+      <div class="pager"><button type="button" id="prev" class="ghost">‹ Prev</button><span id="page"></span><button type="button" id="next" class="ghost">Next ›</button></div>
+    </div>
+    <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+</main>
+
+<dialog id="detail" aria-labelledby="dtitle">
+  <form method="dialog" class="dhead"><h2 id="dtitle"></h2><button class="ghost" aria-label="Close">Close</button></form>
+  <div id="dbody"></div>
+</dialog>
+
+<footer class="wrap foot" id="foot"></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
