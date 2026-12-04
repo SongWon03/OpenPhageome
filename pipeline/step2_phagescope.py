@@ -13,13 +13,16 @@ A. 소스 사전 필터 (대장에 넣지 않고 summary의 prefilter에 건수�
    제외  TemPhD 전체 (세균 게놈에서 잘라낸 prophage. 소스 단위 제외)
          Completeness가 Complete·High-quality가 아님 (Medium, Low, Not-determined)
    통과  Complete, High-quality. PhageScope에는 completeness 숫자·방법·prophage 칸이 없어
-         등급으로만 거르고, 판정은 4단계 통합 CheckV.
+         등급으로만 거른다. complete 여부는 step4가 판정한다 (Complete만).
 B. 대장에서 제외 (removed_reason)
    taxon        세균 바이러스 계통이 아님 (common.lineage_reason). Taxonomy 이름은 taxdump에서 찾아
-                class까지 올린다. 폐지·비공식 이름만 대응표: Caudovirales·Siphoviridae·Myoviridae·
-                Podoviridae·CrAss-like -> Caudoviricetes, NCLDV·CressDNAParvo -> 진핵생물 바이러스
+                class까지 올린다. 폐지·비공식 이름만 대응표(ALIAS): Caudovirales·Siphoviridae·Myoviridae·
+                Podoviridae·CrAss-like -> Caudoviricetes, Microviridae·Gokushoviridae -> Microviricetes
+                (taxdump에 노드 없음), NCLDV·CressDNAParvo -> 진핵생물 바이러스
+                NCBI의 다른 분류군과 이름만 같은 경우(NAME_COLLISION: IGVD의 Noraviridae)는 해석하지 않는다.
                 찾을 수 없거나 class가 없으면 빼지 않고 taxonomy_status = unverified
-   host         host가 Archaea·Eukaryota (host 이름을 taxdump에서 찾아 domain 판정)
+   host         host가 Archaea·Eukaryota (host 이름을 taxdump에서 찾아 domain 판정.
+                taxdump의 현재 학명만 찾으므로 옛 이름(Firmicutes 등)은 unresolved로 남는다)
    no_metadata  묶음에 서열은 있으나 metadata에 Phage_ID가 없음
 """
 import argparse
@@ -32,8 +35,8 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DupIds, LEDGER_COLS, THREADS, FastaWriter, TaxDump, gc_percent, lineage_reason,  # noqa: E402
-                    taxonomy_status, write_json, write_tsv, kept_taxonomy_status)
+from common import (DupIds, FastaWriter, LEDGER_COLS, THREADS, TaxDump, gc_percent,  # noqa: E402
+                    kept_taxonomy_status, lineage_reason, norm, taxonomy_status, write_json, write_tsv)
 
 csv.field_size_limit(sys.maxsize)
 SOURCE = "PhageScope"
@@ -52,10 +55,6 @@ ALIAS = {"caudovirales": ("Caudoviricetes", ""), "siphoviridae": ("Caudoviricete
 # IGVD 'Noraviridae'는 사람 이름을 딴 phage family 이름(Madsviridae, Jeppeviridae 등과 같은 계열)이고,
 # NCBI의 Noraviridae는 Picornavirales(진핵 RNA 바이러스)라서 그대로 해석하면 taxon으로 제외된다.
 NAME_COLLISION = {("IGVD", "noraviridae")}
-
-
-def norm(v):
-    return (v or "").strip().casefold()
 
 
 def iter_tar_fasta(path):

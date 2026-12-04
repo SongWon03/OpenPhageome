@@ -9,7 +9,7 @@ A. 소스 사전 필터 (대장에 넣지 않고 summary의 prefilter에 건수�
    제외  checkV_prophage = Yes, 또는 checkV_termini = complete-prophage (host가 붙은 provirus)
          termini에 DTR·ITR이 없고 checkV_completion <= 99
    통과  termini에 DTR·ITR (예: 55-bp-DTR), 또는 checkV_completion > 99
-         completeness 방법 칸이 없어 판정은 4단계 통합 CheckV.
+         completeness 방법 칸이 없다. complete 여부는 step4가 판정한다.
 B. 대장에서 제외 (removed_reason)
    taxon   세균 바이러스가 아닌 family (common.non_phage_family)
    host    host가 Archaea (Host_range_taxon의 phylum이 archaea phylum)
@@ -17,7 +17,7 @@ B. 대장에서 제외 (removed_reason)
         Podoviridae·Siphoviridae·Myoviridae(2022년 폐지)·Herelleviridae -> Caudoviricetes
         Microviridae·Gokushovirinae -> Microviricetes, Tectiviridae -> Tectiliviricetes
       폐지된 family 이름은 family 칸에 넣지 않고 taxonomy 원문에만 둔다.
-      NA는 빼지 않고 taxonomy_status = unverified (4단계 geNomad가 판정)
+      NA는 빼지 않고 taxonomy_status = unverified (GPD는 phage만 모은 소스라 step4에서 근거 = source)
 host  isolation_host·phage_host = Host_range_taxon 원문 (phylum/class/order/family, GTDB 표기)
       host_method: Source=Isolate면 그 세균 분리주 게놈 안에서 발견, Metagenome이면 CRISPR·prophage 대응 예측
       sample_host = Homo sapiens, isolation_source = human gut
@@ -30,8 +30,8 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DupIds, LEDGER_COLS, THREADS, FastaWriter, read_fasta, gc_percent,  # noqa: E402
-                    non_phage_family, taxonomy_status, write_json, write_tsv, kept_taxonomy_status)
+from common import (DupIds, FastaWriter, LEDGER_COLS, THREADS, gc_percent, kept_taxonomy_status,  # noqa: E402
+                    non_phage_family, norm, read_fasta, taxonomy_status, write_json, write_tsv)
 
 SOURCE = "GPD"
 CAUDO_OLD = {"podoviridae", "siphoviridae", "myoviridae"}          # 2022 ICTV에서 폐지
@@ -47,10 +47,6 @@ ARCHAEA_PHYLA = {"euryarchaeota", "methanobacteriota", "halobacteriota", "thermo
                  "aenigmatarchaeota", "iainarchaeota", "hadarchaeota", "altiarchaeota", "undinarchaeota"}
 HOST_METHOD = {"isolate": "found in bacterial isolate genome (GPD)",
                "metagenome": "CRISPR spacer and/or prophage assignment (GPD)"}
-
-
-def norm(v):
-    return (v or "").strip().casefold()
 
 
 def val(v):

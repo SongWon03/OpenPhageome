@@ -6,14 +6,15 @@
 #   make step3 / step4 / step5   그 step까지만
 #   make status         각 step 결과가 있는지
 #   make -n release     실행하지 않고 무엇이 돌지 보기
-# 입력이 바뀐 step만 다시 돈다 (raw의 SHA256SUMS, 스크립트, 앞 step 결과 기준).
+# 입력이 바뀐 step만 다시 돈다 (raw의 SHA256SUMS, 스크립트, 앞 step 결과의 수정 시각 기준).
+#   결과가 달라지지 않는 수정(주석 등) 뒤에 다시 돌리고 싶지 않으면:  make -t step5   (결과 파일의 시각만 갱신)
 #
 #   STEP 1 원본 받기·고정   : raw/<source>/        (step1_download.sh, step1_snapshot.py, step1_ncbi_refresh.py)
 #   STEP 2 소스별 정리      : step2/<source>.*     host Archaea·비세균 계통 제외, host 칸, taxdump 분류
 #   STEP 3 병합·완전 중복   : step3/               같은 서열(양 strand) 하나로, ACGT 외 문자는 개수 표기
-#   STEP 4 complete 판정    : step4/               md 기준 complete + 세균 바이러스 근거 → complete 세트 (CheckV 재실행 없음)
+#   STEP 4 complete 판정    : step4/               소스 metadata 기준 complete + 세균 바이러스 근거 → complete 세트 (CheckV 재실행 없음)
 #   STEP 5 99% 묶기·회전·ID : step5/               complete 세트만: MMseqs2 99% + minimap2 원형 회전, opg ID (registry/ 유지)
-#   STEP 6 공개 파일        : release/$(VERSION)/  all/ (전체 DB) + complete/ (웹·학습용) + README
+#   STEP 6 공개 파일        : release/$(VERSION)/  all/ (전체 DB) + complete/ (웹·학습용) + README·LICENSE·SOURCES
 #   추출                    : exports/$(VERSION)/<NAME>/   opg_export.py (웹의 조건문과 같은 문장)
 #
 # 도구 경로를 바꿀 때:  make release MMSEQS=~/anaconda3/envs/mmseqs2/bin/mmseqs MINIMAP2=~/anaconda3/envs/mmseqs2/bin/minimap2
@@ -26,7 +27,6 @@ PY       ?= python3
 P        := pipeline
 VERSION  ?= v0.1
 DATA_LICENSE ?= CC-BY-4.0
-HOLDER   ?= The OpenPhageome authors
 HF_REPO  ?= CSBL-at-Korea-University/OpenPhageome
 MMSEQS   ?= mmseqs
 MINIMAP2 ?= minimap2
@@ -116,7 +116,7 @@ release: release/$(VERSION)/summary.json
 release/$(VERSION)/summary.json: step5/genomes.tsv $(P)/step6_release.py $(P)/sources.py $(P)/opg_export.py $(P)/common.py
 > @mkdir -p release/$(VERSION)
 > $(PY) $(P)/step6_release.py --root . --version $(VERSION) --out release/$(VERSION) --threads $(THREADS) \
->     --data-license "$(DATA_LICENSE)" --holder "$(HOLDER)" --hf-repo "$(HF_REPO)" \
+>     --data-license "$(DATA_LICENSE)" --hf-repo "$(HF_REPO)" \
 >     > release/$(VERSION).log 2>&1 || (tail -20 release/$(VERSION).log; false)
 > @cat release/$(VERSION)/summary.json
 

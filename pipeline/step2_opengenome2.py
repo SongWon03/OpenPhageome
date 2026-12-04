@@ -35,8 +35,8 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DupIds, LEDGER_COLS, THREADS, lineage_reason, FastaWriter, read_fasta,  # noqa: E402
-                    gc_percent, taxonomy_status, write_json, write_tsv, kept_taxonomy_status)
+from common import (DupIds, FastaWriter, LEDGER_COLS, THREADS, gc_percent, kept_taxonomy_status,  # noqa: E402
+                    lineage_reason, norm, read_fasta, taxonomy_status, write_json, write_tsv)
 
 csv.field_size_limit(sys.maxsize)
 SOURCE = "OpenGenome2"
@@ -44,10 +44,6 @@ NULLS = {"", "\\n", "na", "nan", "none"}
 
 RANK_PREFIX = {"r": "realm", "k": "kingdom", "p": "phylum", "c": "class", "o": "order",
                "f": "family", "g": "genus", "s": "species"}
-
-
-def norm(v):
-    return (v or "").strip().casefold()
 
 
 def lineage(s):

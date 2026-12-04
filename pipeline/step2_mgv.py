@@ -9,13 +9,13 @@ A. 소스 사전 필터 (대장에 넣지 않고 summary의 prefilter에 건수�
    제외  prophage = Yes   (host DNA에 끼어 있던 영역을 잘라낸 서열, README)
          checkv_quality가 Complete가 아니고, High-quality이면서 completeness > 99도 아님
    통과  checkv_quality = Complete (닫힌 genome, README) / High-quality & completeness > 99
-         MGV는 completeness_method가 없어 방법별로 나눌 수 없다. 판정은 4단계 통합 CheckV.
+         MGV는 completeness_method가 없어 방법별로 나눌 수 없다. complete 여부는 step4가 판정한다.
 B. 대장에서 제외 (removed_reason)
    taxon   세균 바이러스 계통이 아님. ictv_order는 옛 ICTV 이름 그대로:
              Caudovirales -> Caudoviricetes, Microviridae -> Microviricetes,
              Inoviridae·Tubulavirales -> Faserviricetes
            분류 미지정은 빼지 않고 taxonomy_status = unverified (baltimore가 비었거나 DNA·dsDNA·ssDNA일 때)
-           -> 4단계 geNomad가 판정
+           -> complete 세트에 들어가려면 step4에서 host Bacteria 근거가 필요
    host    host_domain = Archaea / Eukaryota
 host 컬럼   isolation_host = host 계통 원문(UHGG/GTDB 표기), host_method = MGV 방법(README),
             Bacteria·Archaea면 phage_host
@@ -29,8 +29,8 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DupIds, LEDGER_COLS, THREADS, FastaWriter, read_fasta, gc_percent,  # noqa: E402
-                    non_phage_family, taxonomy_status, write_json, write_tsv, kept_taxonomy_status)
+from common import (DupIds, FastaWriter, LEDGER_COLS, THREADS, gc_percent, kept_taxonomy_status,  # noqa: E402
+                    non_phage_family, norm, read_fasta, taxonomy_status, write_json, write_tsv)
 
 SOURCE = "MGV"
 NULLS = {"", "na", "nan", "none", "null", "unassigned", "unclassified", "\\n"}
@@ -41,10 +41,6 @@ FAMILY_TO_CLASS = {"microviridae": "Microviricetes", "inoviridae": "Faserviricet
 HOST_RANKS = [("d", "host_domain"), ("p", "host_phylum"), ("c", "host_class"), ("o", "host_order"),
               ("f", "host_family"), ("g", "host_genus"), ("s", "host_species")]
 HOST_METHOD = "CRISPR spacer + 1kb near-identical BLAST to UHGG (MGV)"
-
-
-def norm(v):
-    return (v or "").strip().casefold()
 
 
 def val(v):

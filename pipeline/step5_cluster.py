@@ -18,7 +18,8 @@ complete 세트만 묶는 이유: 기존 학습 데이터와 같은 대상이고
 1) MMseqs2 easy-linclust (기존 학습 데이터와 같은 값)
      --min-seq-id 0.99 -c 0.99 --cov-mode 1   : 짧은 쪽(member)이 99% 이상 덮이고 99% 이상 같으면 같은 묶음
      --max-seq-len은 가장 긴 서열 길이에 맞춘다 (200 kb 상한 없음)
-2) 원형 회전 중복: minimap2로 서열을 두 번 이어 붙인 표적(seq+seq)에 정렬 (query = 1)의 묶음마다 하나)
+2) 원형 회전 중복: minimap2로 서열을 두 번 이어 붙인 표적(seq+seq)에 정렬
+     (query와 표적 모두 1)의 묶음마다 서열 하나)
      -x asm5 -c -N 50 --secondary=yes
      같다고 보는 조건: identity >= 0.99, query coverage >= 0.99, 두 서열 길이 차 <= 1% (양방향)
        (기존 노트북은 길이 차를 한쪽만 봐서 긴 genome 안에 든 짧은 조각도 지웠다. 여기서는 길이가 거의 같은 것만)

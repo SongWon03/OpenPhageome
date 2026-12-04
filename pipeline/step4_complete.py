@@ -17,9 +17,9 @@ A. complete (record 단위, md 기준)
                또는 AAI-based (high-confidence) 이고 completeness >= 99
                (HMM-based, 신뢰도 표기 없는 AAI-based, NCBI import는 complete 아님)
   MGV          checkv_quality = Complete 이고 completeness >= 90
-  (경계값은 실제 학습 데이터(merged_v3)와 같게 '이상': AAI 99.0 36건, MGV 90 8건이 기존 데이터에 있었음)
   GPD          checkV_termini DTR 또는 ITR 이고 checkV_completion > 90
   PhageScope   Completeness = Complete
+  (OpenGenome2·MGV의 경계값은 실제 학습 데이터(merged_v3)와 같게 '이상': AAI 99.0 36건, MGV 90 8건이 기존 데이터에 있었음)
 B. 세균 바이러스 근거 phage_basis (record 단위, 하나라도 맞으면)
   source    phage만 모은 소스: NCBI (phage 분류군으로 받음), GPD (gut phage database)
   taxonomy  분류가 세균 바이러스 계통 (common.lineage_reason) — host를 몰라도 됨
@@ -40,7 +40,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import THREADS, FastaWriter, lineage_reason, read_fasta, read_tsv, write_json, write_tsv  # noqa: E402
+from common import (THREADS, FastaWriter, lineage_reason, norm,  # noqa: E402
+                    read_fasta, read_tsv, write_json, write_tsv)
 
 CRITERIA = {
     "NCBI": "Nuc_Completeness = complete (submitter-declared complete genome)",
@@ -63,10 +64,6 @@ NOT_BACTERIAL_FAMILIES = {"Lavidaviridae": "virophage", "Pospiviroidae": "viroid
 MD_COUNTS = {"NCBI": 38539, "OpenGenome2": 66661, "MGV": 19129, "GPD": 9585, "PhageScope": 35829}
 STEP2_SOURCES = ["ncbi", "opengenome2", "mgv", "gpd", "phagescope"]
 BASIS_ORDER = ["source", "taxonomy", "host"]
-
-
-def norm(v):
-    return (v or "").strip().casefold()
 
 
 def num(v):
@@ -212,7 +209,6 @@ def main():
             if k in in_set:
                 fw.write(k, seq); n += 1
     assert n == len(in_set), (n, len(in_set))
-    (a.out / "complete.fasta.gz").unlink(missing_ok=True)       # 이전 버전 산출물
 
     write_json(a.out / "criteria.json", {"complete": CRITERIA, "phage_basis": PHAGE_BASIS})
     summary = {

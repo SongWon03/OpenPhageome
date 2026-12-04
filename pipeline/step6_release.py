@@ -7,6 +7,7 @@ step6_release.py -- STEP 6 공개 파일 (전체 DB + complete 세트)
   all/                      ① 전체 DB: STEP 2를 통과한 모든 record (complete 아님, ACGT 외 문자, 분류 미지정 포함)
     records.parquet, records.tsv.gz   accession 1행씩 (STEP 2에서 제외된 것도 사유와 함께): 원본 metadata 전부
                                       + complete, phage_basis, in_complete_set, opg_id, genome_role
+    record_index.parquet              accession → opg_id·상태만 담은 가벼운 표 (웹의 accession 찾기)
     sequences.parquet, sequences.tsv  고유 서열(seq_key) 1행씩: complete, n_non_acgt, complete 세트 여부·빠진 사유
     sequences.fasta.gz                고유 서열 (header = seq_key)
   complete/                 ② complete 세트: complete, ACGT만, 세균 바이러스 근거, 99%·회전 중복 제거 → 웹·학습용
@@ -15,11 +16,17 @@ step6_release.py -- STEP 6 공개 파일 (전체 DB + complete 세트)
     genomes.fasta.gz                  대표 서열 (header = opg_id)
     members.tsv                       묶인 서열: seq_key, opg_id, 역할 (representative / 99% identity / circular rotation)
   README.md, columns.tsv, summary.json, opg_export.py
+  LICENSE.md, SOURCES.tsv, licenses/, hf_dataset_card.md   출처·라이선스 (sources.py)
 
 genome 1행의 값 채우기
   대표 record(대표 서열의 대표 accession) 값을 먼저 쓰고, 빈 칸만 같은 genome의 다른 record에서 채운다.
   다른 record 순서: 대표 서열과 같은 서열 > NCBI > PhageScope > MGV > GPD > OpenGenome2 > accession 순
   분류(realm…species)와 host는 칸 묶음째로 한 record에서 가져온다 (서로 다른 record 값이 섞이지 않게).
+class 이름
+  공개 파일의 class 칸은 현재 이름으로 통일한다 (CLASS_CURRENT). 소스가 준 원문은 taxonomy 칸에 남는다.
+host_genus
+  phage_host에서 속 이름만 뽑는다 (GTDB의 g__ 칸 또는 이름의 첫 단어).
+  n_host_genera는 합쳐진 record들의 서로 다른 속 수.
 Baltimore
   genome_type(분자 종류) 원문 → "Group I (dsDNA)" 형식. 원문이 없거나 DNA/RNA처럼 모호하면 class로 정함
   (Caudoviricetes·Tectiliviricetes → I, Microviricetes·Faserviricetes → II, Vidaverviricetes → III,
@@ -36,27 +43,45 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import LEDGER_COLS, read_tsv, write_json, write_tsv  # noqa: E402
+from common import LEDGER_COLS, TAX_RANKS, THREADS, read_fasta, read_tsv, write_json, write_tsv  # noqa: E402
 import sources  # noqa: E402
 
+# ── 소스 ──────────────────────────────────────────────────────────────────
 STEP2_SOURCES = ["ncbi", "phagescope", "mgv", "gpd", "opengenome2"]
 SRC_PRI = {"NCBI": 0, "PhageScope": 1, "MGV": 2, "GPD": 3, "OpenGenome2": 4}
-TAX = ["realm", "kingdom", "phylum", "class", "order", "family", "subfamily", "genus", "species"]
 HOST = ["isolation_host", "host_taxid", "host_domain", "host_method", "phage_host"]
 
+# ── 분류·Baltimore ────────────────────────────────────────────────────────
 BALTIMORE = {"I": "dsDNA", "II": "ssDNA", "III": "dsRNA", "IV": "+ssRNA", "V": "-ssRNA",
              "VI": "ssRNA-RT", "VII": "dsDNA-RT"}
+# 같은 분류군의 옛 class 이름 → 현재 이름. 공개 파일의 class 칸은 현재 이름으로 통일하고,
+# 소스가 준 원문은 taxonomy 칸에 그대로 남는다. (ICTV: Microviridae가 class Microviricetes로 올라가면서
+# Malgrandaviricetes를 대체. NCBI taxdump 2026-11-01도 Microviricetes를 쓴다.)
+CLASS_CURRENT = {"Malgrandaviricetes": "Microviricetes"}
 CLASS_BALT = {"Caudoviricetes": "I", "Tectiliviricetes": "I", "Microviricetes": "II", "Malgrandaviricetes": "II",
               "Faserviricetes": "II", "Vidaverviricetes": "III", "Leviviricetes": "IV"}
 
+# ── host 속 ───────────────────────────────────────────────────────────────
+_NOT_GENUS = {"bacteria", "bacterium", "uncultured", "unclassified", "unidentified", "environmental", "marine", "candidate",
+              "endosymbiont", "symbiont", "unknown", "metagenome", "synthetic", "mixed", "firmicutes", "human", "gut"}
+_NOT_GENUS_SUFFIX = ("aceae", "ales", "ota", "bacteria", "mycetes", "proteobacteria", "oidetes", "idae", "ineae")
+
+# ── 표의 칸 ───────────────────────────────────────────────────────────────
 GENOME_COLS = (["opg_id", "accession", "source", "description", "length", "gc",
-                "complete_rule", "phage_basis", "baltimore", "baltimore_basis", "genome_type"] + TAX +
+                "complete_rule", "phage_basis", "baltimore", "baltimore_basis", "genome_type"] + TAX_RANKS +
                ["taxonomy_status", "isolation_host", "phage_host", "host_genus", "n_host_genera", "sample_host", "host_domain", "host_method",
                 "lab_host", "lifestyle", "isolation_source", "geo_location", "collection_date", "release_date",
                 "n_sequences", "n_records", "sources", "metadata"])
 RECORD_COLS = (["accession", "opg_id", "genome_role", "in_complete_set", "status", "removed_step", "removed_reason",
                 "seq_key", "rep_accession", "n_non_acgt", "complete", "complete_rule", "phage_basis"] +
                [c for c in LEDGER_COLS if c not in ("accession", "status", "removed_reason")])
+SEQ_COLS = ["seq_key", "length", "gc", "n_non_acgt", "complete", "complete_by", "phage_basis", "in_complete_set",
+            "not_in_set_reason", "opg_id", "genome_role", "rep_accession", "rep_source", "n_accessions", "sources"]
+# 웹이 accession으로 찾을 때 읽는 가벼운 표 (all/records의 일부 칸)
+INDEX_COLS = ["accession", "acc_key", "source", "sub_source", "opg_id", "genome_role", "in_complete_set", "status",
+              "removed_step", "removed_reason", "complete", "complete_rule", "length", "not_in_set_reason"]
+INT_COLS = {"length", "n_non_acgt", "n_sequences", "n_records", "n_accessions", "n_host_genera"}
+FLOAT_COLS = {"gc"}
 
 
 def baltimore(genome_type, cls):
@@ -83,43 +108,6 @@ def baltimore(genome_type, cls):
     return "", ""
 
 
-def compress(path, threads):
-    gz = Path(str(path) + ".gz")
-    if shutil.which("pigz"):
-        subprocess.run(["pigz", "-f", "-n", "-p", str(threads), str(path)], check=True)
-    else:
-        subprocess.run(["gzip", "-f", "-n", str(path)], check=True)
-    return gz
-
-
-INT_COLS = {"length", "n_non_acgt", "n_sequences", "n_records", "n_accessions", "n_host_genera"}
-FLOAT_COLS = {"gc"}
-
-
-def to_parquet(tsv, out, cols):
-    try:
-        import pyarrow as pa
-        import pyarrow.csv as pacsv
-        import pyarrow.parquet as pq
-    except ImportError:
-        return False
-    tbl = pacsv.read_csv(tsv, read_options=pacsv.ReadOptions(block_size=1 << 26),
-                         parse_options=pacsv.ParseOptions(delimiter="\t", quote_char=False),
-                         convert_options=pacsv.ConvertOptions(
-                             column_types={c: pa.int64() if c in INT_COLS else pa.float64() if c in FLOAT_COLS
-                                           else pa.string() for c in cols},
-                             strings_can_be_null=False))
-    pq.write_table(tbl, out, compression="zstd")
-    return True
-
-# 웹이 accession으로 찾을 때 읽는 가벼운 표 (all/records의 일부 칸)
-INDEX_COLS = ["accession", "acc_key", "source", "sub_source", "opg_id", "genome_role", "in_complete_set", "status",
-              "removed_step", "removed_reason", "complete", "complete_rule", "length", "not_in_set_reason"]
-_NOT_GENUS = {"bacteria", "bacterium", "uncultured", "unclassified", "unidentified", "environmental", "marine", "candidate",
-              "endosymbiont", "symbiont", "unknown", "metagenome", "synthetic", "mixed", "firmicutes", "human", "gut"}
-_NOT_GENUS_SUFFIX = ("aceae", "ales", "ota", "bacteria", "mycetes", "proteobacteria", "oidetes", "idae", "ineae")
-
-
 def host_genus(r):
     """phage_host에서 속 이름. GTDB 계통(g__…)이면 그 칸, 이름이면 첫 단어. 속을 알 수 없으면 ''.
     GTDB 접미사(Bacillus_A)는 떼어 묶는다. GPD의 host는 family까지만 있어 속이 없다."""
@@ -142,8 +130,14 @@ def host_genus(r):
     return g
 
 
-SEQ_COLS = ["seq_key", "length", "gc", "n_non_acgt", "complete", "complete_by", "phage_basis", "in_complete_set",
-            "not_in_set_reason", "opg_id", "genome_role", "rep_accession", "rep_source", "n_accessions", "sources"]
+# ── 파일 쓰기 도구 ────────────────────────────────────────────────────────
+def compress(path, threads):
+    gz = Path(str(path) + ".gz")
+    if shutil.which("pigz"):
+        subprocess.run(["pigz", "-f", "-n", "-p", str(threads), str(path)], check=True)
+    else:
+        subprocess.run(["gzip", "-f", "-n", str(path)], check=True)
+    return gz
 
 
 def link(src, dst):
@@ -154,6 +148,23 @@ def link(src, dst):
         shutil.copy2(src, dst)
 
 
+def to_parquet(tsv, out, cols):
+    try:
+        import pyarrow as pa
+        import pyarrow.csv as pacsv
+        import pyarrow.parquet as pq
+    except ImportError:
+        return False
+    tbl = pacsv.read_csv(tsv, read_options=pacsv.ReadOptions(block_size=1 << 26),
+                         parse_options=pacsv.ParseOptions(delimiter="\t", quote_char=False),
+                         convert_options=pacsv.ConvertOptions(
+                             column_types={c: pa.int64() if c in INT_COLS else pa.float64() if c in FLOAT_COLS
+                                           else pa.string() for c in cols},
+                             strings_can_be_null=False))
+    pq.write_table(tbl, out, compression="zstd")
+    return True
+
+
 def sequences_parquet(fasta, out, order, lengths, max_bp=2_000_000_000):
     """대표 서열을 opg_id 순으로 parquet에. 메모리를 아끼려고 max_bp씩 나눠 FASTA를 여러 번 읽는다.
     row group을 작게(256행) 두어 원격에서 조건에 맞는 서열만 범위 요청으로 받을 수 있게."""
@@ -162,7 +173,6 @@ def sequences_parquet(fasta, out, order, lengths, max_bp=2_000_000_000):
         import pyarrow.parquet as pq
     except ImportError:
         return False
-    from common import read_fasta
     schema = pa.schema([("opg_id", pa.string()), ("length", pa.int64()), ("sequence", pa.large_string())])
     chunks, cur, bp = [], [], 0
     for oid in order:
@@ -184,20 +194,9 @@ def sequences_parquet(fasta, out, order, lengths, max_bp=2_000_000_000):
     return True
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", type=Path, default=Path("."), help="step2…step5가 있는 곳")
-    ap.add_argument("--version", default="v0.1")
-    ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--threads", type=int, default=int(os.environ.get("THREADS", 40)))
-    ap.add_argument("--data-license", default="CC-BY-4.0", help="OpenPhageome이 만든 부분의 라이선스")
-    ap.add_argument("--holder", default="The OpenPhageome authors", help="저작권자 표기")
-    ap.add_argument("--hf-repo", default="CSBL-at-Korea-University/OpenPhageome", help="HF dataset repo (dataset card 링크용)")
-    a = ap.parse_args()
-    R = a.root
-    a.out.mkdir(parents=True, exist_ok=True)
-
-    # ── 입력 모으기 ──
+# ── 조립 ──────────────────────────────────────────────────────────────────
+def load_records(R):
+    """step2 대장의 모든 record에 step3~5 결과를 붙인다. class는 현재 이름으로 통일."""
     mem = {(m["source"], m["accession"]): m for m in read_tsv(R / "step3/members.tsv")}
     comp = {(c["source"], c["accession"]): c for c in read_tsv(R / "step4/records_complete.tsv")}
     useq = {u["seq_key"]: u for u in read_tsv(R / "step4/unique_complete.tsv")}
@@ -205,7 +204,7 @@ def main():
     gen5 = {g["opg_id"]: g for g in read_tsv(R / "step5/genomes.tsv")}
     criteria = json.loads((R / "step4/criteria.json").read_text())
 
-    records, by_key = [], defaultdict(list)
+    records, by_key, renamed = [], defaultdict(list), Counter()
     for s in STEP2_SOURCES:
         p = R / "step2" / f"{s}.ledger.tsv"
         if not p.exists():
@@ -214,6 +213,9 @@ def main():
             m = mem[(r["source"], r["accession"])]
             c = comp.get((r["source"], r["accession"]), {})
             r = dict(r)
+            if r.get("class") in CLASS_CURRENT:
+                renamed[f"{r['source']}: {r['class']} -> {CLASS_CURRENT[r['class']]}"] += 1
+                r["class"] = CLASS_CURRENT[r["class"]]
             r.update(status=m["status"], removed_reason=m["removed_reason"], removed_step=m["removed_step"],
                      seq_key=m["seq_key"], rep_accession=m["rep_accession"], n_non_acgt=m["n_non_acgt"],
                      complete=c.get("complete", ""), complete_rule=c.get("complete_rule", ""),
@@ -234,8 +236,11 @@ def main():
             else:
                 r["genome_role"] = f"excluded ({m['removed_step']}: {m['removed_reason']})"
             records.append(r)
+    return records, by_key, renamed, useq, clus, gen5, criteria
 
-    # ── genome 1행씩 ──
+
+def build_genomes(by_key, useq, clus, gen5):
+    """opg_id 1행씩. 대표 record 값을 먼저 쓰고 빈 칸은 같은 genome의 다른 record에서 채운다."""
     keys_of = defaultdict(list)
     for k, c in clus.items():
         keys_of[c["opg_id"]].append(k)
@@ -257,8 +262,8 @@ def main():
         row = {c: rep.get(c, "") for c in GENOME_COLS if c in rep}
 
         # 분류: class가 있는 첫 record (없으면 아무 계급이라도 있는 첫 record)
-        tr = next((r for r in recs if r.get("class")), None) or next((r for r in recs if any(r.get(t) for t in TAX)), None)
-        for t in TAX + ["taxonomy_status"]:
+        tr = next((r for r in recs if r.get("class")), None) or next((r for r in recs if any(r.get(t) for t in TAX_RANKS)), None)
+        for t in TAX_RANKS + ["taxonomy_status"]:
             row[t] = tr.get(t, "") if tr else ""
         if tr is not None and tr is not rep:
             meta["taxonomy_from"] = f"{tr['source']}:{tr['accession']}"; stats["taxonomy filled from other record"] += 1
@@ -324,9 +329,12 @@ def main():
         row["metadata"] = json.dumps(meta, ensure_ascii=False, separators=(",", ":"))
         genomes.append(row)
         stats[f"phage_basis: {row['phage_basis']}"] += 1
+    return genomes, stats
 
-    # ── 쓰기 ──
-    A, C = a.out / "all", a.out / "complete"
+
+def write_tables(R, out, threads, records, genomes, useq, clus, gen5):
+    """all/ 과 complete/ 의 표·서열 파일. parquet을 모두 썼으면 True."""
+    A, C = out / "all", out / "complete"
     A.mkdir(parents=True, exist_ok=True); C.mkdir(parents=True, exist_ok=True)
     u3 = {u["seq_key"]: u for u in read_tsv(R / "step3/unique.tsv")}
     seq_rows = []
@@ -349,17 +357,19 @@ def main():
                  to_parquet(idx_tsv, A / "record_index.parquet", INDEX_COLS)])
     if pq_ok:
         idx_tsv.unlink()
-    compress(rec_tsv, a.threads)
+    compress(rec_tsv, threads)
     link(R / "step3/unique.fasta.gz", A / "sequences.fasta.gz")
     link(R / "step5/genomes.fasta.gz", C / "genomes.fasta.gz")
     if pq_ok:
         sequences_parquet(R / "step5/genomes.fasta.gz", C / "sequences.parquet", sorted(gen5),
                           {o: int(g["length"]) for o, g in gen5.items()})
-    shutil.copy2(Path(__file__).resolve().parent / "opg_export.py", a.out / "opg_export.py")
-    (a.out / "columns.tsv").write_text(COLUMNS, encoding="utf-8")
-    for old in ("genomes.tsv", "genomes.parquet", "records.tsv.gz", "records.parquet", "genomes.fasta.gz"):
-        (a.out / old).unlink(missing_ok=True)                       # 이전 구조(한 폴더)의 파일
+    shutil.copy2(Path(__file__).resolve().parent / "opg_export.py", out / "opg_export.py")
+    (out / "columns.tsv").write_text(COLUMNS, encoding="utf-8")
+    return pq_ok
 
+
+def write_summary_and_docs(a, R, records, genomes, useq, renamed, stats, criteria, pq_ok):
+    """summary.json, README.md, LICENSE.md, SOURCES.tsv, HF dataset card."""
     s2 = {s: json.loads((R / "step2" / f"{s}.summary.json").read_text())
           for s in STEP2_SOURCES if (R / "step2" / f"{s}.summary.json").exists()}
     s4 = json.loads((R / "step4/summary.json").read_text())
@@ -392,6 +402,8 @@ def main():
         "criteria": criteria,
         "host_genus_by_source": {src: dict(Counter("assigned" if g["host_genus"] else "none" for g in genomes if g["source"] == src))
                                  for src in SRC_PRI},
+        "class_renamed_records": dict(renamed),
+        "class_by_genome": dict(Counter(g["class"] or "(none)" for g in genomes).most_common()),
         "dedup_params": s5["params"],
         "parquet": pq_ok,
         "checks": dict(stats),
@@ -400,7 +412,7 @@ def main():
     body = readme(a.version, summary, criteria, s5) + "\n" + sources.readme_section()
     (a.out / "README.md").write_text(body, encoding="utf-8")
     (a.out / "SOURCES.tsv").write_text(sources.sources_tsv(), encoding="utf-8")
-    (a.out / "LICENSE.md").write_text(sources.license_md(a.version, a.data_license, a.holder), encoding="utf-8")
+    (a.out / "LICENSE.md").write_text(sources.license_md(a.version, a.data_license), encoding="utf-8")
     (a.out / "licenses").mkdir(exist_ok=True)
     shutil.copy2(Path(__file__).resolve().parent.parent / "licenses" / "Apache-2.0.txt", a.out / "licenses" / "Apache-2.0.txt")
     (a.out / "hf_dataset_card.md").write_text(sources.hf_card(a.version, a.data_license, body, a.hf_repo), encoding="utf-8")
@@ -457,7 +469,8 @@ A sequence enters the complete set only with one of these (taken from any identi
 |---|---|
 {basis}
 
-Records whose class is missing and whose realm is only *Riboviria* have no basis (ssRNA phages cannot be told apart).
+A record whose class is missing and whose realm is only *Riboviria* counts as unclassified: it needs a
+Bacteria host (basis `host`).
 
 ## Complete set = complete ∧ ACGT-only ∧ basis
 | unique sequences in `all/` | count |
@@ -500,6 +513,12 @@ before cross-source de-duplication):
 - Hosts of metagenome-derived records are predictions; `host_method` says how each was assigned.
 - `baltimore` is empty when neither a molecule type nor an ICTV class is known ({s['checks'].get('baltimore basis: none', 0):,} genomes).
 - `lifestyle` comes from PhageScope annotations only.
+- PhageScope host names are matched to current NCBI Taxonomy scientific names only. A host written under an
+  earlier name (for example Firmicutes) is not resolved to a domain, so an unclassified record whose only
+  evidence is such a host has no bacterial-virus basis and stays in `all/` only.
+- `class` uses the current name: records that a source labels Malgrandaviricetes are written as Microviricetes
+  (the source's own lineage text is kept in `taxonomy`). Ranks below class are as each source gives them, so
+  earlier names (order Petitvirales, family Microviridae) and current ones appear side by side.
 
 ## Condition-based download
 ```
@@ -548,6 +567,24 @@ status, removed_step, removed_reason\tall/records\tcuration outcome
 source_completeness, source_completeness_method, source_quality\tall/records\tcompleteness values as reported by the source
 source_extra\tall/records\tJSON: remaining source-specific fields
 """
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--root", type=Path, default=Path("."), help="step2…step5가 있는 곳")
+    ap.add_argument("--version", default="v0.1")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--threads", type=int, default=THREADS)
+    ap.add_argument("--data-license", default="CC-BY-4.0", help="OpenPhageome이 만든 부분의 라이선스")
+    ap.add_argument("--hf-repo", default="CSBL-at-Korea-University/OpenPhageome", help="HF dataset repo (dataset card 링크용)")
+    a = ap.parse_args()
+    R = a.root
+    a.out.mkdir(parents=True, exist_ok=True)
+
+    records, by_key, renamed, useq, clus, gen5, criteria = load_records(R)
+    genomes, stats = build_genomes(by_key, useq, clus, gen5)
+    pq_ok = write_tables(R, a.out, a.threads, records, genomes, useq, clus, gen5)
+    write_summary_and_docs(a, R, records, genomes, useq, renamed, stats, criteria, pq_ok)
 
 
 if __name__ == "__main__":

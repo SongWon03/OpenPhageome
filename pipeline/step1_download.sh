@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # step1_download.sh -- STEP 1 원본 받기. 소스 하나씩: bash step1_download.sh <source> <받을 폴더>
-# 받은 뒤에는 step1_snapshot.py로 raw/<source>/에 고정한다 (Makefile의 snapshot-* 타깃).
+# 받은 뒤에는 step1_snapshot.py로 raw/<source>/에 고정한다.
 # [수동]이라고 적힌 단계는 웹 화면에서 직접 받아야 하는 것. 2026-11 수집 때 쓴 방법을 그대로 적음.
 set -euo pipefail
 SRC=${1:?source: ncbi | ncbi_taxonomy | opengenome2 | mgv | gpd | phagescope}

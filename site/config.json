@@ -1,5 +1,5 @@
 {
-  "data_url": "https://huggingface.co/datasets/ORG/OpenPhageome/resolve/main/v0.1/",
-  "release_ref": "hf://datasets/ORG/OpenPhageome/v0.1",
+  "data_url": "https://huggingface.co/datasets/CSBL-at-Korea-University/OpenPhageome/resolve/main/v0.1/",
+  "release_ref": "hf://datasets/CSBL-at-Korea-University/OpenPhageome/v0.1",
   "duckdb_version": "1.33.1-dev57.0"
 }

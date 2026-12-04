@@ -5,6 +5,8 @@ sources.py -- OpenPhageome 출처·라이선스·인용 (step6_release.py가 REA
 값을 바꿀 때는 이 파일만 고치면 release 문서 전체에 반영된다.
 """
 
+HOLDER = "CSBL at Korea University"      # 코드(MIT)와 데이터 정리 결과의 저작권자 표기
+
 SOURCES = [
     {
         "source": "NCBI",
@@ -51,52 +53,63 @@ SOURCES = [
     },
     {
         "source": "OpenGenome2 (MetaVR metadata)",
-        "short": "no explicit license found; MetaVR/JGI terms",
+        "short": "CC BY 4.0",
         "name": "MetaVR uvig.tsv",
         "used": "per-UViG metadata for the OpenGenome2 sequences: topology, completeness and its method, CheckV quality, "
                 "ICTV taxonomy, host taxonomy and host method",
         "url": "https://meta-virome.org/Downloads",
         "retrieved": "2026-11",
-        "license": "publicly available from MetaVR (JGI); we did not find an explicit license. Use is subject to the "
-                   "MetaVR / JGI terms; please cite MetaVR",
+        "license": "Creative Commons Attribution 4.0 International (CC BY 4.0, "
+                   "https://creativecommons.org/licenses/by/4.0/), the license of MetaVR. Changes made by OpenPhageome: "
+                   "only the rows of the sequences used here are kept and the values are placed in OpenPhageome columns "
+                   "(the original taxonomy and host text are kept as given; other fields are in source_extra). "
+                   "Please cite MetaVR",
         "cite": "Fiamenghi MB et al. (2026) Meta-virus resource (MetaVR): expanding the frontiers of viral diversity "
                 "with 24 million uncultivated virus genomes. Nucleic Acids Res 54(D1):D801-D812. doi:10.1093/nar/gkaf1283",
     },
     {
         "source": "MGV",
-        "short": "no explicit license found; cite",
+        "short": "free to use without restrictions (MGV README); cite",
         "name": "Metagenomic Gut Virus catalogue v1.0 (2021-07-08)",
         "used": "mgv_contigs.fna, mgv_contig_info.tsv, mgv_host_assignments.tsv",
         "url": "https://portal.nersc.gov/MGV/",
         "retrieved": "2026-11-01",
-        "license": "publicly available from the NERSC portal; we did not find an explicit license. Please cite MGV",
+        "license": "no formal license; the data usage policy in the MGV README (https://portal.nersc.gov/MGV/README.txt) "
+                   "says all data there is freely available to use without any restrictions. Please cite MGV",
         "cite": "Nayfach S et al. (2021) Metagenomic compendium of 189,680 DNA viruses from the human gut microbiome. "
                 "Nat Microbiol 6:960-970. doi:10.1038/s41564-021-00928-6",
     },
     {
         "source": "GPD",
-        "short": "no explicit license found; cite",
+        "short": "no named license; Sanger terms: acknowledge the source; cite",
         "name": "Gut Phage Database",
         "used": "GPD_sequences.fa.gz, GPD_metadata.tsv",
         "url": "https://www.sanger.ac.uk/data/gut-phage-database/",
         "retrieved": "2026-11-01",
-        "license": "publicly available from the Wellcome Sanger Institute; we did not find an explicit license. "
-                   "Please cite GPD",
+        "license": "publicly available from the Wellcome Sanger Institute; no license is named for the data. "
+                   "The Sanger data sharing policy (https://www.sanger.ac.uk/about/research-policies/open-access-science/) "
+                   "asks users to credit data producers by citing the data and the related publication, and the Sanger "
+                   "terms of use (https://www.sanger.ac.uk/terms-of-use/) say data should not be published or otherwise "
+                   "disseminated without appropriate acknowledgment; for microbial data they also ask for the principal "
+                   "investigator's permission before publishing solely bioinformatic analyses. "
+                   "Acknowledgment: These data were provided by the Lawley group at the Wellcome Sanger Institute and "
+                   "can be obtained from https://www.sanger.ac.uk/data/gut-phage-database/. Please cite GPD",
         "cite": "Camarillo-Guerrero LF et al. (2021) Massive expansion of human gut bacteriophage diversity. "
                 "Cell 184(4):1098-1109.e9. doi:10.1016/j.cell.2021.01.029",
     },
     {
         "source": "PhageScope",
-        "short": "MIT (GitHub repository)",
+        "short": "MIT (GitHub repository); component databases keep their own terms",
         "name": "PhageScope",
         "used": "all_phage_meta_data_v2.tsv and the sequence archives of 17 component databases (URPC, GOV2, OPD, OVD, "
                 "GVD, IGVD, GSV, TYMEFLIES_Viral, ELGV, HPGC, BAPS, CHVD, UHGV, STV, SVD, VMGC, PhagesDB); "
                 "TemPhD was downloaded but excluded",
         "url": "https://phagescope.deepomics.org",
         "retrieved": "2026-11-01",
-        "license": "MIT License (license of the PhageScope GitHub repository, https://github.com/deepomicslab/PhageScope). "
-                   "PhageScope aggregates other databases; please also cite the component database of each record "
-                   "(sub_source column), as listed by PhageScope",
+        "license": "MIT License is the license of the PhageScope GitHub repository "
+                   "(https://github.com/deepomicslab/PhageScope); the repository does not say whether it also covers the "
+                   "database content. PhageScope aggregates other databases, whose own terms were not checked one by one; "
+                   "please also cite the component database of each record (sub_source column), as listed by PhageScope",
         "cite": "Wang RH, Yang S et al. (2024) PhageScope: a well-annotated bacteriophage database with automatic analyses "
                 "and visualizations. Nucleic Acids Res 52(D1):D756-D761. doi:10.1093/nar/gkad979",
     },
@@ -121,14 +134,14 @@ def sources_tsv():
     return "\n".join(rows) + "\n"
 
 
-def license_md(version, data_license, holder):
+def license_md(version, data_license):
     src = "\n".join(f"| {s['name']} | {s['license']} |" for s in SOURCES)
     return f"""# OpenPhageome {version}: licenses and sources
 
 ## What OpenPhageome itself contributes
 The curation, completeness flags, bacterial-virus basis, de-duplication groups, opg_id assignments, the tables'
-structure and documentation are © {holder}, released under **{data_license}**{LICENSE_URL.get(data_license, "")}.
-The pipeline and web code are released under the MIT License.
+structure and documentation are © {HOLDER}, released under **{data_license}**{LICENSE_URL.get(data_license, "")}.
+The pipeline and web code are released under the MIT License (© {HOLDER}).
 
 ## What comes from the sources
 Sequences and source metadata keep the terms of the database they came from. Each record's `source`
@@ -137,6 +150,16 @@ Sequences and source metadata keep the terms of the database they came from. Eac
 | source | terms |
 |---|---|
 {src}
+
+## Acknowledgment requested by the Wellcome Sanger Institute (GPD)
+Gut Phage Database records (`source` = GPD): these data were provided by the Lawley group at the Wellcome Sanger
+Institute and can be obtained from https://www.sanger.ac.uk/data/gut-phage-database/ (Camarillo-Guerrero et al. 2021).
+Any redistribution of these records should carry this notice.
+
+## CC BY 4.0 notice (MetaVR)
+The per-UViG metadata attached to OpenGenome2 records comes from MetaVR and is used under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Credit: Fiamenghi MB et al. (2026), MetaVR, https://meta-virome.org.
+Changes made by OpenPhageome: rows were selected and the values were mapped to OpenPhageome columns.
 
 ## Apache License 2.0 notice (OpenGenome2)
 Sequences from OpenGenome2 (Arc Institute) are redistributed under the Apache License 2.0; a copy is in

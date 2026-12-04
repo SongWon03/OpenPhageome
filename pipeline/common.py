@@ -2,6 +2,8 @@
 common.py -- 모든 step이 함께 쓰는 정의와 입출력.
 
   LEDGER_COLS   step2 accession 대장 컬럼 (다섯 소스 공통)
+  DupIds        fasta 안의 같은 id 처리
+  lineage_reason  세균 바이러스 계통 판정 (다섯 소스 공통 목록)
   TaxDump       NCBI taxdump: taxId -> lineage / rank / domain
   read_fasta    FASTA(.gz/.zip 내부 포함) 스트리밍
   FastaWriter   .fasta.gz 쓰기 (pigz 있으면 병렬)
@@ -14,9 +16,16 @@ import json
 import os
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 THREADS = int(os.environ.get("THREADS", 40))
+
+
+def norm(v):
+    """비교용: 앞뒤 공백 제거 + 소문자."""
+    return (v or "").strip().casefold()
+
 
 # ── step2 accession 대장: 다섯 소스 공통 컬럼 ─────────────────────────────
 LEDGER_COLS = [
@@ -29,8 +38,8 @@ LEDGER_COLS = [
     "isolation_host", "host_taxid", "host_domain", "host_method", "phage_host", "sample_host", "lab_host",
     "source_db", "release_date", "submitters", "source_extra",
 ]
-# step2 제거 사유 (step3 이후 사유는 각 step에서 추가)
-STEP2_REASONS = {"taxon", "host", "vmag", "not_downloaded", "no_metadata", "duplicate_id"}
+# step2의 removed_reason: taxon, host, vmag, not_downloaded, no_metadata, duplicate_id
+# (step3은 exact를 더한다)
 
 
 class DupIds:
@@ -56,6 +65,7 @@ class DupIds:
 
     def __iter__(self):
         return iter(self.n)
+
 
 TAX_RANKS = ["realm", "kingdom", "phylum", "class", "order", "family", "subfamily", "genus", "species"]
 DOMAIN_TAXID = {2: "Bacteria", 2157: "Archaea", 2759: "Eukaryota"}
@@ -111,13 +121,13 @@ def non_phage_family(f):
 
 
 def taxonomy_status(cls):
-    """class가 있으면 assigned, 없으면 unverified (4단계 geNomad가 판정)."""
+    """class가 있으면 assigned, 없으면 unverified (분류로 세균 바이러스임을 확인하지 못한 record.
+    complete 세트에 들어가려면 step4에서 다른 근거가 있어야 한다)."""
     return "assigned" if (cls or "").strip() else "unverified"
 
 
 def kept_taxonomy_status(rows):
     """kept 행의 taxonomy_status 건수 (summary용)."""
-    from collections import Counter
     return dict(Counter(r.get("taxonomy_status", "") for r in rows if r.get("status") == "kept"))
 
 
