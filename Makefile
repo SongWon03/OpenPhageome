@@ -1,5 +1,6 @@
 # OpenPhageome pipeline
 #   make release        step2 → step3 → step4 → step5 → release/$(VERSION)  (기본)
+#   make docs           release의 문서만 다시 쓰기 (README, LICENSE, SOURCES, dataset card)
 #   make extract NAME=microviricetes WHERE="class = 'Microviricetes'"   complete 세트에서 조건으로 뽑기
 #   make serve          웹 페이지를 서버에서 띄워 보기 (PORT=8000)
 #   make site           GitHub Pages용 site_build/ (DATA_URL, RELEASE_REF 지정)
@@ -35,7 +36,7 @@ export THREADS
 STEP2_SOURCES := ncbi opengenome2 mgv gpd phagescope
 STEP2_OUT     := $(foreach s,$(STEP2_SOURCES),step2/$(s).ledger.tsv)
 
-.PHONY: all release step2 step3 step4 step5 extract serve site clean-step3 status
+.PHONY: all release docs step2 step3 step4 step5 extract serve site clean-step3 status
 all: release
 
 # ── STEP 1 보충: 분류를 찾을 수 없는(지워진 taxId) NCBI 레코드만 현재 lineage 다시 받기 ──
@@ -120,6 +121,12 @@ release/$(VERSION)/summary.json: step5/genomes.tsv $(P)/step6_release.py $(P)/so
 >     > release/$(VERSION).log 2>&1 || (tail -20 release/$(VERSION).log; false)
 > @cat release/$(VERSION)/summary.json
 
+# 문서만 다시 쓰기 (출처·인용·라이선스 문구만 고쳤을 때): 표·서열 파일은 그대로
+#   끝난 뒤 make가 release를 다시 만들지 않게 하려면:  make -t release
+docs:
+> $(PY) $(P)/step6_release.py --root . --version $(VERSION) --out release/$(VERSION) \
+>     --data-license "$(DATA_LICENSE)" --hf-repo "$(HF_REPO)" --docs-only
+
 # ── 추출: complete 세트에서 조건으로 (pip install duckdb) ──────────────────
 NAME  ?= subset
 WHERE ?=
@@ -133,15 +140,21 @@ PORT        ?= 8000
 DATA_URL    ?= https://huggingface.co/datasets/$(HF_REPO)/resolve/main/$(VERSION)/
 RELEASE_REF ?= hf://datasets/$(HF_REPO)/$(VERSION)
 DUCKDB_WASM ?= 1.33.1-dev57.0
+# site/icons/<이름>.svg (huggingface, github)가 있으면 오른쪽 위 Data·Code 링크의 그림으로 쓴다. 없으면 기본 그림.
+comma := ,
+empty :=
+space := $(empty) $(empty)
+ICONS := $(subst $(space),$(comma) ,$(patsubst site/icons/%.svg,\"%\",$(wildcard site/icons/*.svg)))
 serve: release/$(VERSION)/summary.json
 > $(PY) $(P)/serve_site.py --site site --data release/$(VERSION) --port $(PORT)
 
 site:
 > @rm -rf site_build && mkdir -p site_build
-> cp site/index.html site/app.js site/style.css site/logo.svg site/subsets.json LICENSE site_build/
+> cp site/index.html site/app.js site/style.css site/logo.svg site/training_sets.json LICENSE site_build/
 > cp -r site/fonts site_build/fonts
-> @printf '{\n  "data_url": "%s",\n  "release_ref": "%s",\n  "duckdb_version": "%s"\n}\n' \
->     "$(DATA_URL)" "$(RELEASE_REF)" "$(DUCKDB_WASM)" > site_build/config.json
+> @if ls site/icons/*.svg >/dev/null 2>&1; then mkdir -p site_build/icons && cp site/icons/*.svg site_build/icons/; fi
+> @printf '{\n  "data_url": "%s",\n  "release_ref": "%s",\n  "duckdb_version": "%s",\n  "icons": [%s]\n}\n' \
+>     "$(DATA_URL)" "$(RELEASE_REF)" "$(DUCKDB_WASM)" "$(ICONS)" > site_build/config.json
 > @cat site_build/config.json
 
 clean-step3:

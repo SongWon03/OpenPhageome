@@ -40,6 +40,7 @@ def make_handler(site, data, duck, release_ref, test_tsv=False):
         def do_GET(self):
             if self.path.split("?")[0] == "/config.json":
                 body = json.dumps({"data_url": "data/", "release_ref": release_ref,
+                                   "icons": sorted(p.stem for p in (site / "icons").glob("*.svg")),
                                    **({"duckdb_local": "duckdb/"} if duck else {}),
                                    **({"test_tsv": True} if test_tsv else {})}).encode()
                 self.send_response(200)

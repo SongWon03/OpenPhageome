@@ -11,12 +11,14 @@ const src = f => cfg.test_tsv ? `read_csv('${f}.tsv', delim='\t', header=true, q
                               : `read_parquet('${f}.parquet')`;
 const PAGE = 50, FASTA_MAX_GENOMES = 2000, FASTA_MAX_BP = 150e6;
 
-const DEFAULT_COLS = ["opg_id", "accession", "description", "length", "baltimore", "gc", "class", "family",
-  "isolation_host", "phage_host", "sample_host", "lifestyle", "complete_rule", "n_sequences", "sources", "metadata"];
+const TAX = ["realm", "kingdom", "phylum", "class", "order", "family", "subfamily", "genus", "species"];
+const DEFAULT_COLS = ["opg_id", "accession", "description", "length", "gc", "baltimore", ...TAX,
+  "isolation_host", "phage_host", "sample_host", "lifestyle", "complete_rule", "sources", "metadata"];
+// 검색창이 찾는 칸: ID·이름뿐 아니라 왼쪽 묶음으로 고를 수 있는 것(소스, Baltimore, 분류, host, lifestyle)도
+const SEARCH_COLS = ["opg_id", "accession", "description", "sources", "baltimore", ...TAX, "host_genus", "phage_host", "isolation_host", "lifestyle"];
 const PRESETS = [
   ["Default", DEFAULT_COLS],
-  ["Taxonomy", ["opg_id", "accession", "length", "baltimore", "realm", "kingdom", "phylum", "class", "order", "family", "subfamily",
-    "genus", "species", "taxonomy_status"]],
+  ["Taxonomy", ["opg_id", "accession", "length", "baltimore", ...TAX, "taxonomy_status"]],
   ["Host", ["opg_id", "accession", "description", "class", "host_genus", "phage_host", "isolation_host", "n_host_genera", "host_domain",
     "host_method", "sample_host", "lab_host", "lifestyle", "isolation_source", "geo_location"]],
   ["Provenance", ["opg_id", "accession", "source", "complete_rule", "phage_basis", "n_sequences", "n_records", "sources",
@@ -31,8 +33,7 @@ const SRC = ["NCBI", "PhageScope", "MGV", "GPD", "OpenGenome2"];
 const BASIS_LABEL = { source: "Phage-only source (NCBI, GPD)", taxonomy: "Taxonomy", host: "Bacterial host, no taxonomy" };
 const DETAIL_GROUPS = [
   ["Genome", ["opg_id", "accession", "source", "description", "length", "gc", "complete_rule", "phage_basis"]],
-  ["Classification", ["baltimore", "baltimore_basis", "genome_type", "realm", "kingdom", "phylum", "class", "order", "family",
-    "subfamily", "genus", "species", "taxonomy_status"]],
+  ["Classification", ["baltimore", "baltimore_basis", "genome_type", ...TAX, "taxonomy_status"]],
   ["Host & sample", ["isolation_host", "phage_host", "host_genus", "n_host_genera", "sample_host", "host_domain", "host_method", "lab_host", "lifestyle",
     "isolation_source", "geo_location", "collection_date", "release_date"]],
   ["Merged records", ["n_sequences", "n_records", "sources"]],
@@ -43,7 +44,6 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const sq = s => "'" + String(s).replace(/'/g, "''") + "'";                         // SQL string literal
 const nf = new Intl.NumberFormat("en-US");
 const fmt = n => nf.format(Number(n));
-const compact = n => n >= 10000 ? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n) : fmt(n);
 const size = bp => bp >= 1e7 ? `${fmt(Math.round(bp / 1e6))}\u00a0Mbp` : bp >= 1e4 ? `${(bp / 1e6).toFixed(2)}\u00a0Mbp` : `${fmt(bp)}\u00a0bp`;
 const kb = bp => bp >= 1e6 ? `${(bp / 1e6).toFixed(bp >= 1e7 ? 0 : 1)} Mb` : bp >= 1000 ? `${(bp / 1000).toFixed(bp >= 1e4 ? 0 : 1)} kb` : `${Math.round(bp)} bp`;
 const plain = v => (typeof v === "bigint" ? Number(v) : v);
@@ -106,7 +106,7 @@ const like = s => /[%_\\]/.test(s)
 // 조건 조각을 이름별로. except를 주면 그 묶음의 조건만 뺀다 (묶음 안 개수를 셀 때).
 function buildWhere(except = null) {
   const c = {}, t = $("q").value.trim(), host = $("host").value.trim(), adv = $("adv").value.trim();
-  if (t) c.q = `(opg_id ILIKE ${like(t)} OR accession ILIKE ${like(t)} OR description ILIKE ${like(t)})`;
+  if (t) c.q = `concat_ws(' ', ${SEARCH_COLS.filter(k => state.allCols.includes(k)).map(k => k === "order" ? '"order"' : k).join(", ")}) ILIKE ${like(t)}`;
   for (const f of FACETS) {
     if (!active(f)) continue;
     const v = checked(f.box);
@@ -180,16 +180,15 @@ function paramsToState(p) {
     if (d.querySelector("input:checked") || [...d.querySelectorAll("input:not([type=checkbox]),textarea")].some(i => i.value)) d.open = true;
 }
 const parseHash = () => {
-  const m = location.hash.match(/^#\/(browse|subsets|statistics|about)(?:\?(.*))?$/);
-  return { tab: m ? m[1] : "browse", params: new URLSearchParams(m && m[2] ? m[2] : "") };
+  const m = location.hash.match(/^#\/(browse|training|subsets|statistics|about)(?:\?(.*))?$/);
+  const tab = m ? (m[1] === "subsets" ? "training" : m[1]) : "browse";      // #/subsets는 예전 주소
+  return { tab, params: new URLSearchParams(m && m[2] ? m[2] : "") };
 };
 let currentTab = "browse";
 function writeUrl() {
   const qs = stateToParams().toString();
-  for (const a of document.querySelectorAll(".tabs a, .brand")) {
-    const tab = a.dataset.tab || "browse";
-    a.setAttribute("href", `#/${tab}${qs ? "?" + qs : ""}`);
-  }
+  for (const a of document.querySelectorAll(".tabs a, #to-stats"))        // 로고(.brand)는 조건 없는 첫 화면으로
+    a.setAttribute("href", `#/${a.dataset.tab}${qs ? "?" + qs : ""}`);
   const target = `#/${currentTab}${qs ? "?" + qs : ""}`;
   if (location.hash !== target) history.replaceState(null, "", target);
 }
@@ -246,6 +245,8 @@ async function refresh(resetPage = true) {
     lastWhere = { where, n: cnt.n, bp: cnt.bp };
     $("count").innerHTML = `${fmt(cnt.n)} ${cnt.n === 1 ? "genome" : "genomes"} <small>${where ? `of ${fmt(state.total)}; ` : ""}${size(cnt.bp)} in total</small>`;
     $("dl-fa").disabled = !cnt.n; $("dl-tsv").disabled = !cnt.n;
+    $("dl-scope").textContent = where ? `Current selection: ${fmt(cnt.n)} ${cnt.n === 1 ? "genome" : "genomes"}` : `All ${fmt(cnt.n)} genomes`;
+    $("to-stats-text").textContent = where ? "Statistics of Current Selection" : "Statistics of All Genomes";
     showMsg("");
     await Promise.all([drawTable(W, cnt.n), updateFacets(id)]);
     lookup(id);
@@ -269,7 +270,7 @@ async function drawTable(W, n) {
   $("prev").disabled = state.page === 0; $("next").disabled = state.page >= last;
   $("empty").hidden = n > 0; $("tbl").hidden = n === 0;
   let meta = {};
-  if (state.cols.includes("metadata") && rows.length) {             // metadata는 보이는 행만 원본에서
+  if (state.cols.includes("metadata") && rows.length) {             // metadata(값마다 어느 record에서 왔는지)는 보이는 행만 원본에서
     const m = await q(`SELECT opg_id, metadata FROM ${src('genomes')} WHERE opg_id IN (${rows.map(r => sq(r.opg_id)).join(",")})`);
     meta = Object.fromEntries(m.map(r => [r.opg_id, r.metadata]));
   }
@@ -310,7 +311,6 @@ async function openDetail(id) {
   const rest = Object.keys(r).filter(k => !shown.has(k) && r[k] !== "" && r[k] !== null);
   if (rest.length) html += `<h3>Other</h3><dl>${rest.map(k => `<dt>${esc(k)}</dt><dd>${esc(r[k])}</dd>`).join("")}</dl>`;
   html += `<h3>Records merged into this genome</h3><div id="d-records"><p class="none">Loading…</p></div>`;
-  try { html += `<h3>Where each value came from</h3><pre>${esc(JSON.stringify(JSON.parse(r.metadata), null, 2))}</pre>`; } catch { /* 빈 값 */ }
   $("dbody").innerHTML = `<div class="dactions"><button type="button" class="btn small" id="d-fasta">Download Sequence</button></div>` + html;
   $("d-fasta").onclick = async e => {
     const b = e.currentTarget; b.disabled = true; b.textContent = "Fetching…";
@@ -430,30 +430,37 @@ async function fillAbout(summary) {
 }
 
 // ── Statistics: 분포 하나 = 항목 하나. 새 분포는 이 목록에 한 줄 추가 ─────────
+// hist의 bins: 고를 수 있는 구간. log = 길이가 10배 될 때마다의 구간 수, lin = 구간 폭(그 칸의 단위).
 const STATS = [
-  { title: "Genome length", sub: "Genomes per length bin (log scale)", wide: true, type: "hist", xlabel: "Genome length",
-    sql: W => `SELECT floor(log10(length) * 8) AS b, count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY 1`,
-    range: b => [10 ** (b / 8), 10 ** ((b + 1) / 8)], show: kb },
-  { title: "GC content", sub: "Genomes per 2% bin", type: "hist", xlabel: "GC content",
-    sql: W => `SELECT floor(gc / 2) AS b, count(*) AS n FROM g ${W}${W ? " AND" : " WHERE"} gc IS NOT NULL GROUP BY 1 ORDER BY 1`,
-    range: b => [b * 2, b * 2 + 2], show: v => `${v}%` },
-  { title: "Class", sub: "Genomes per ICTV class", type: "bar", top: 12, sql: W => `SELECT class AS k, count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY 2 DESC` },
-  { title: "Baltimore group", sub: "From the reported molecule type, or the class", type: "bar",
+  { title: "Genome length distribution", wide: true, type: "hist", xlabel: "Genome length", col: "length", show: kb, noun: "length", def: 2,
+    bins: [{ log: 4 }, { log: 8 }, { log: 16 }, { log: 32 }, { lin: 2000 }, { lin: 5000 }, { lin: 10000 }, { lin: 20000 }] },
+  { title: "GC content distribution", type: "hist", xlabel: "GC content", col: "gc", show: v => `${+v.toFixed(1)}%`, noun: "GC", def: 1,
+    bins: [{ lin: 0.5 }, { lin: 1 }, { lin: 2 }, { lin: 5 }] },
+  { title: "Genomes by class", sub: "ICTV class of each genome, under its current name.", type: "bar", top: 12,
+    sql: W => `SELECT class AS k, count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY 2 DESC` },
+  { title: "Genomes by Baltimore group", sub: "From the molecule type the source reports; from the class when that is missing.", type: "bar",
     sql: W => `SELECT baltimore AS k, count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY (k = ''), k` },
-  { title: "Found in", sub: "Genomes with at least one record from each source", type: "bar", labelEmpty: "",
+  { title: "Genomes by source database", sub: "A genome merged from several sources is counted once in each of them.", type: "bar", labelEmpty: "",
     sql: W => `SELECT * FROM (${SRC.map(s => `SELECT '${s}' AS k, count(*) FILTER (WHERE sources LIKE '%${s}%') AS n FROM g ${W}`).join(" UNION ALL ")})` },
-  { title: "Family", sub: "The 15 most frequent families", type: "bar", top: 15,
+  { title: "Genomes by family", sub: "Family as each source gives it, so earlier and current names can both appear.", type: "bar", top: 15,
     sql: W => `SELECT family AS k, count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY 2 DESC` },
-  { title: "How the host was assigned", sub: "Genomes per host assignment method", type: "bar", top: 10,
+  { title: "Genomes by host assignment method", sub: "How the source assigned the phage host.", type: "bar", top: 10,
     sql: W => `SELECT host_method AS k, count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY 2 DESC`, labelEmpty: "No host" },
-];
-const cond = (W, extra) => W ? `${W} AND ${extra}` : `WHERE ${extra}`;
-STATS.push(
-  { title: "Host genus", sub: "The 30 most frequent host genera, among genomes with a known host genus", type: "bar", top: 30, needs: "host_genus",
+  { title: "Genomes by host genus", sub: "Genus of the phage host. Genomes without a host genus are left out.", type: "bar", top: 30, needs: "host_genus",
     sql: W => `SELECT host_genus AS k, count(*) AS n FROM g ${cond(W, "host_genus <> ''")} GROUP BY 1 ORDER BY 2 DESC` },
-  { title: "Host genera per genome", sub: "Distinct host genera among the records merged into one genome", type: "bar", needs: "n_host_genera",
+  { title: "Genomes by number of host genera", sub: "Distinct host genera among the source records merged into one genome.", type: "bar", needs: "n_host_genera",
     sql: W => `SELECT CASE WHEN n_host_genera >= 3 THEN '3 or more' WHEN n_host_genera = 0 THEN 'No host genus' ELSE CAST(n_host_genera AS VARCHAR) END AS k,
-      count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY min(n_host_genera)` });
+      count(*) AS n FROM g ${W} GROUP BY 1 ORDER BY min(n_host_genera)` },
+];
+// 히스토그램의 다섯 수 요약 (최소, Q1, 중앙값, Q3, 최대): 값은 그림 위 한 줄에, 위치는 그림 안 세로선으로.
+const FIVE = [["lo", "Min", "edge"], ["q1", "Q1", "quart"], ["med", "Median", "med"], ["q3", "Q3", "quart"], ["hi", "Max", "edge"]];
+async function fiveNumbers(st, W) {
+  const c = `"${st.col}"`;
+  const [r] = await q(`SELECT count(*) AS n, min(${c}) AS lo, quantile_cont(${c}, 0.25) AS q1, median(${c}) AS med, ` +
+    `quantile_cont(${c}, 0.75) AS q3, max(${c}) AS hi FROM g ${cond(W, `${c} > 0`)}`);
+  return r && r.n ? Object.fromEntries(FIVE.map(([k]) => [k, Number(r[k])])) : null;
+}
+function cond(W, extra) { return W ? `${W} AND ${extra}` : `WHERE ${extra}`; }
 function niceStep(max) {
   const raw = max / 4, mag = 10 ** Math.floor(Math.log10(Math.max(raw, 1)));
   return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || mag * 10;
@@ -469,44 +476,98 @@ function barChart(st, rows) {
     `<span class="track"><span class="bar" style="width:${(100 * d.n / max).toFixed(2)}%" tabindex="0" data-tip-k="${esc(d.k)}" ` +
     `data-tip-v="${fmt(d.n)} genomes, ${(100 * d.n / total).toFixed(1)}%"></span></span><span class="val">${fmt(d.n)}</span></div>`).join("") + `</div>`;
 }
-function histChart(st, rows) {
-  const by = new Map(rows.map(r => [Number(r.b), r.n]));
-  const lo = Math.min(...by.keys()), hi = Math.max(...by.keys());
+
+// 히스토그램의 구간: b번째 구간은 [edge(b), edge(b+1)). 값 v가 놓이는 자리(구간 단위)는 at(v).
+const binOf = st => st.bins[st.cur ?? st.def];
+const round0 = s => s.replace(/\.0(?=\D)/, "");                       // "5.0 kb" → "5 kb"
+const binLabel = (st, o) => o.log ? `${o.log} bins` : round0(st.show(o.lin));
+const binSub = (st, o) => `Each bar is one ${st.noun} bin: ` + (o.log ? `${o.log} bins per tenfold ${st.noun} (log scale).` : `${round0(st.show(o.lin))} wide.`);
+const histSql = (st, o, W) => `SELECT CAST(floor(${o.log ? `log10("${st.col}") * ${o.log}` : `"${st.col}" / ${o.lin}`}) AS INTEGER) AS b, count(*) AS n ` +
+  `FROM g ${cond(W, `"${st.col}" > 0`)} GROUP BY 1 ORDER BY 1`;
+const edge = (o, b) => o.log ? 10 ** (b / o.log) : b * o.lin;
+const at = (o, v) => o.log ? Math.log10(v) * o.log : v / o.lin;
+function axisTicks(o, from, to) {
+  if (o.log) {                                             // 1, 2, 5, 10, 20, 50, … 범위가 넓으면 10의 거듭제곱만
+    const all = [];
+    for (let d = Math.floor(Math.log10(from)); d <= Math.ceil(Math.log10(to)); d++) for (const m of [1, 2, 5]) all.push(m * 10 ** d);
+    const inside = all.filter(v => v >= from && v <= to);
+    return inside.length > 10 ? inside.filter(v => /^1/.test(String(v))) : inside;
+  }
+  const raw = (to - from) / 7, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const out = [];
+  for (let v = Math.ceil(from / step) * step; v <= to + step * 1e-9; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+function histChart(st, rows, five) {
+  const o = binOf(st), by = new Map(rows.map(r => [Number(r.b), r.n]));
+  const lo = Math.min(...by.keys());
+  let hi = Math.max(...by.keys()), note = "", over = 0;
+  if (o.lin) {                                             // 선형 눈금의 길고 거의 빈 꼬리: 99%가 들어오는 구간까지만 그린다
+    const all = rows.reduce((s, r) => s + r.n, 0);
+    let acc = 0, cut = hi;
+    for (let b = lo; b <= hi; b++) { acc += by.get(b) || 0; if (acc >= all * 0.99) { cut = Math.max(b, lo + 19); break; } }
+    if (hi - cut > 0.25 * (hi - lo + 1)) {                 // 꼬리가 그림의 1/4을 넘을 때만
+      for (let b = cut + 1; b <= hi; b++) over += by.get(b) || 0;
+      hi = cut; note = `${fmt(over)} genomes at ${round0(st.show(edge(o, hi + 1)))} or above are not drawn here; they are in the table.`;
+    }
+  }
   const bins = []; for (let b = lo; b <= hi; b++) bins.push({ b, n: by.get(b) || 0 });
   const max = Math.max(...bins.map(x => x.n)), step = niceStep(max), top = Math.ceil(max / step) * step;
-  const ticks = []; for (let t = 0; t <= top; t += step) ticks.push(t);
-  const lab = b => { const [a, z] = st.range(b); return `${st.show(a)} to ${st.show(z)}`; };
-  const xs = [0, .25, .5, .75, 1].map(f => st.show(st.range(lo + Math.round(f * (hi - lo)))[0]));
-  return `<div class="hist">` + ticks.map(t => `<div class="grid" style="bottom:${(100 * t / top).toFixed(2)}%"><span>${compact(t)}</span></div>`).join("") +
-    `<div class="bars">` + bins.map(x => `<div class="col" style="height:${(100 * x.n / top).toFixed(2)}%" tabindex="0" ` +
-      `data-tip-k="${esc(lab(x.b))}" data-tip-v="${fmt(x.n)} genomes"></div>`).join("") + `</div></div>` +
-    `<div class="xaxis" aria-hidden="true">${xs.map(x => `<span>${esc(x)}</span>`).join("")}</div><div class="xlabel">${esc(st.xlabel)}</div>` +
+  const total = bins.reduce((s, x) => s + x.n, 0) + over;
+  const yticks = []; for (let t = 0; t <= top; t += step) yticks.push(t);
+  const lab = b => `${st.show(edge(o, b))} to ${st.show(edge(o, b + 1))}`;
+  const span = hi + 1 - lo, tickText = v => v === 0 ? "0" : round0(st.show(v));
+  const xs = axisTicks(o, edge(o, lo), edge(o, hi + 1)).map(v => [(at(o, v) - lo) / span, tickText(v)]);
+  const dense = bins.length > 60;
+  const marks = five ? FIVE.map(([k, , cls]) => [(at(o, five[k]) - lo) / span, cls]).filter(([f]) => f >= 0 && f <= 1) : [];
+  const legend = five ? `<dl class="five">` + FIVE.map(([k, name, cls]) => `<div><dt><i class="${cls}" aria-hidden="true"></i>${name}</dt>` +
+    `<dd>${esc(round0(st.show(five[k])))}</dd></div>`).join("") + `</dl>` : "";
+  return legend + `<div class="hist${dense ? " dense" : ""}">` + yticks.map(t => `<div class="grid" style="bottom:${(100 * t / top).toFixed(2)}%"><span>${fmt(t)}</span></div>`).join("") +
+    `<div class="bars">` + bins.map(x => `<div class="col${x.n ? "" : " z"}" style="height:${(100 * x.n / top).toFixed(2)}%"${dense ? "" : ` tabindex="0"`} ` +
+      `data-tip-k="${esc(lab(x.b))}" data-tip-v="${fmt(x.n)} genomes, ${(100 * x.n / total).toFixed(1)}%"></div>`).join("") + `</div>` +
+    marks.map(([f, cls]) => `<span class="mark ${cls}" style="left:${(100 * f).toFixed(2)}%" aria-hidden="true"></span>`).join("") + `</div>` +
+    `<div class="xaxis" aria-hidden="true">${xs.map(([f, t]) => `<span class="${f < .03 ? "l" : f > .97 ? "r" : ""}" style="left:${(100 * f).toFixed(2)}%">${esc(t)}</span>`).join("")}</div>` +
+    `<div class="xlabel">${esc(st.xlabel)}${o.log ? " (log scale)" : ""}</div>` + (note ? `<p class="histnote">${esc(note)}</p>` : "") +
     `<details><summary>Show as table</summary><table><thead><tr><th>${esc(st.xlabel)}</th><th>Genomes</th></tr></thead><tbody>` +
-    bins.map(x => `<tr><td>${esc(lab(x.b))}</td><td class="num">${fmt(x.n)}</td></tr>`).join("") + `</tbody></table></details>`;
+    bins.map(x => `<tr><td>${esc(lab(x.b))}</td><td class="num">${fmt(x.n)}</td></tr>`).join("") +
+    (over ? `<tr><td>${esc(round0(st.show(edge(o, hi + 1))))} or above</td><td class="num">${fmt(over)}</td></tr>` : "") + `</tbody></table></details>`;
 }
-let statsKey = null;
+function binSelect(st, i) {
+  const opt = k => `<option value="${k}"${k === (st.cur ?? st.def) ? " selected" : ""}>${esc(binLabel(st, st.bins[k]))}</option>`;
+  const idx = st.bins.map((_, k) => k), logs = idx.filter(k => st.bins[k].log), lins = idx.filter(k => st.bins[k].lin);
+  const body = logs.length ? `<optgroup label="Log scale, per tenfold ${st.noun}">${logs.map(opt).join("")}</optgroup>` +
+    `<optgroup label="Linear, bin width">${lins.map(opt).join("")}</optgroup>` : lins.map(opt).join("");
+  return `<label class="binsel">${logs.length ? "Binning" : "Bin width"} <select data-stat="${i}">${body}</select></label>`;
+}
+let statsKey = null, statsW = "";
+async function drawStat(i, key) {
+  const st = STATS[i], box = $(`stat-${i}`);
+  if (st.needs && !state.allCols.includes(st.needs)) { box.closest(".stat").hidden = true; return; }
+  if (st.type === "hist") $(`stat-sub-${i}`).textContent = binSub(st, binOf(st));
+  try {
+    const rows = await q(st.type === "hist" ? histSql(st, binOf(st), statsW) : st.sql(statsW));
+    const five = st.type === "hist" ? await fiveNumbers(st, statsW) : null;
+    if (statsKey !== key) return;
+    box.innerHTML = !rows.length || rows.every(r => !r.n) ? `<p class="none">No genome in this selection.</p>`
+      : st.type === "hist" ? histChart(st, rows, five) : barChart(st, rows);
+  } catch (e) { box.innerHTML = `<p class="none">This chart could not be computed.</p>`; console.error(e); }
+}
 async function drawStats() {
   const sel = document.querySelector("#stat-scope input:checked").value === "sel";
-  const where = sel && lastWhere ? lastWhere.where : "", W = where ? `WHERE ${where}` : "";
+  const where = sel && lastWhere ? lastWhere.where : "";
   const key = where + "|" + sel;
   $("stat-scope-text").textContent = sel
     ? (where ? `${fmt(lastWhere.n)} genomes that match the conditions set in Browse.` : "No condition is set in Browse, so this is every genome.")
     : `All ${fmt(state.total)} genomes of the complete set.`;
   if (key === statsKey) return;
-  statsKey = key;
+  statsKey = key; statsW = where ? `WHERE ${where}` : "";
   const grid = $("stats");
   if (!grid.children.length)
-    grid.innerHTML = STATS.map((st, i) => `<article class="stat${st.wide ? " wide" : ""}"><h2>${esc(st.title)}</h2><p class="sub">${esc(st.sub)}</p><div id="stat-${i}"><p class="none">Loading…</p></div></article>`).join("");
+    grid.innerHTML = STATS.map((st, i) => `<article class="stat${st.wide ? " wide" : ""}"><div class="stathd"><div><h2>${esc(st.title)}</h2>` +
+      `<p class="sub" id="stat-sub-${i}">${esc(st.sub || "")}</p></div>${st.type === "hist" ? binSelect(st, i) : ""}</div>` +
+      `<div id="stat-${i}"><p class="none">Loading…</p></div></article>`).join("");
   grid.style.opacity = ".55";                                         // 다시 계산하는 동안 이전 그림 유지
-  await Promise.all(STATS.map(async (st, i) => {
-    if (st.needs && !state.allCols.includes(st.needs)) { $(`stat-${i}`).closest(".stat").hidden = true; return; }
-    try {
-      const rows = await q(st.sql(W));
-      if (statsKey !== key) return;
-      $(`stat-${i}`).innerHTML = !rows.length || rows.every(r => !r.n) ? `<p class="none">No genome in this selection.</p>`
-        : st.type === "hist" ? histChart(st, rows) : barChart(st, rows);
-    } catch (e) { $(`stat-${i}`).innerHTML = `<p class="none">This chart could not be computed.</p>`; console.error(e); }
-  }));
+  await Promise.all(STATS.map((_, i) => drawStat(i, key)));
   if (statsKey === key) grid.style.opacity = "";
 }
 function initTooltip() {
@@ -524,11 +585,11 @@ function initTooltip() {
   document.addEventListener("focusout", () => { tip.hidden = true; });
 }
 
-// ── Subsets: subsets.json의 항목마다 조건 하나 ───────────────────────────────
+// ── Training Sets: training_sets.json의 항목마다 조건 하나 ────────────────────
 async function drawSubsets() {
   let list = [];
-  try { list = (await (await fetch("subsets.json", { cache: "no-store" })).json()).subsets || []; } catch { /* 파일 없음 */ }
-  if (!list.length) { $("subsets").innerHTML = `<p class="none">No subset has been published yet.</p>`; return; }
+  try { list = (await (await fetch("training_sets.json", { cache: "no-store" })).json()).sets || []; } catch { /* 파일 없음 */ }
+  if (!list.length) { $("subsets").innerHTML = `<p class="none">No training set has been published yet.</p>`; return; }
   $("subsets").innerHTML = list.map((d, i) => `<article class="subset"><h2>${esc(d.title || d.name)}` +
     `${d.example ? `<span class="tag">Example</span>` : ""}<span class="n" id="sub-n-${i}"></span></h2>` +
     `<p>${esc(d.purpose || "")}${d.added ? ` Added ${esc(d.added)}.` : ""}</p>` +
@@ -549,7 +610,7 @@ function showTab(tab) {
   currentTab = tab;
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== `view-${tab}`;
   for (const a of document.querySelectorAll(".tabs a")) a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-  document.title = `${{ browse: "Browse", subsets: "Subsets", about: "About", statistics: "Statistics" }[tab]} | OpenPhageome ${version}`.trim();
+  document.title = `${{ browse: "Browse", training: "Training Sets", about: "About", statistics: "Statistics" }[tab]} | OpenPhageome ${version}`.trim();
   if (tab === "statistics" && state.ready) drawStats();
 }
 async function route() {
@@ -570,6 +631,8 @@ async function init() {
   $("link-data").href = DATA.includes("huggingface.co/datasets/") ? DATA.replace(/\/resolve\/main\/.*$/, "") : DATA;
   for (const a of document.querySelectorAll("a.rel")) { a.href = DATA + a.dataset.rel; a.target = "_blank"; a.rel = "noopener"; }
   $("exporter").href = DATA + "opg_export.py";
+  for (const el of document.querySelectorAll(".exticon"))               // site/icons/<이름>.svg 가 있으면 그 그림으로 (make site가 목록을 config에 적음)
+    if ((cfg.icons || []).includes(el.dataset.icon)) el.innerHTML = `<img src="icons/${el.dataset.icon}.svg" alt="" height="20">`;
 
   conn = await openDuckDB();
   await conn.query(`CREATE TABLE g AS SELECT * EXCLUDE (metadata) FROM ${src('genomes')}`);
@@ -632,6 +695,14 @@ async function init() {
   $("dl-tsv").onclick = downloadTsv; $("dl-fa").onclick = downloadFasta;
   $("cli-toggle").onclick = () => setCli($("clipanel").hidden);
   $("stat-scope").addEventListener("change", drawStats);
+  $("stats").addEventListener("change", e => {                         // 히스토그램 구간 바꾸기: 그 그림만 다시
+    const i = e.target.closest("select[data-stat]")?.dataset.stat; if (i === undefined) return;
+    STATS[i].cur = Number(e.target.value); drawStat(Number(i), statsKey);
+  });
+  $("to-stats").addEventListener("click", () => {                      // 지금 고른 조건의 통계로
+    document.querySelector(`#stat-scope input[value=${buildWhere() ? "sel" : "all"}]`).checked = true;
+  });
+  document.querySelector(".brand").addEventListener("click", () => scrollTo(0, 0));
   document.addEventListener("click", async e => {
     const b = e.target.closest(".copy"); if (!b) return;
     await navigator.clipboard.writeText(b.dataset.text ?? $(b.dataset.copy).textContent); b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1400);

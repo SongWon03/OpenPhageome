@@ -34,13 +34,15 @@
     </a>
     <nav class="tabs" aria-label="Sections">
       <a href="#/browse" data-tab="browse">Browse</a>
-      <a href="#/subsets" data-tab="subsets">Subsets</a>
+      <a href="#/training" data-tab="training">Training Sets</a>
       <a href="#/statistics" data-tab="statistics">Statistics</a>
       <a href="#/about" data-tab="about">About</a>
     </nav>
     <div class="ext">
-      <a id="link-data" href="#" target="_blank" rel="noopener">Data</a>
-      <a id="link-code" href="https://github.com/SongWon03/OpenPhageome" target="_blank" rel="noopener">Code</a>
+      <a id="link-data" href="#" target="_blank" rel="noopener" title="Data on Hugging Face"><span class="exticon" data-icon="huggingface">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.700"><ellipse cx="10" cy="5" rx="6.500" ry="2.500"/><path d="M3.500 5v10c0 1.400 2.900 2.500 6.500 2.500s6.500-1.100 6.500-2.500V5M3.500 10c0 1.400 2.900 2.500 6.500 2.500s6.500-1.100 6.500-2.500"/></svg></span>Data</a>
+      <a id="link-code" href="https://github.com/SongWon03/OpenPhageome" target="_blank" rel="noopener" title="Code on GitHub"><span class="exticon" data-icon="github">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5.500 2.500 10 7 14.500M13 5.500l4.500 4.500-4.500 4.500M11.300 4 8.700 16"/></svg></span>Code</a>
     </div>
   </div>
 </header>
@@ -53,11 +55,20 @@
     <div class="wrap">
       <h1 id="lead-title">Search complete bacteriophage genomes</h1>
       <p class="lead-sub" id="lead-sub">Non-redundant genomes from NCBI Virus, PhageScope, MGV, GPD &amp; OpenGenome2, with every source record’s metadata.</p>
-      <label class="bigsearch">
-        <span class="sr">Search by opg_id, accession or description</span>
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="8.500" cy="8.500" r="5.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.500 4.500" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="q" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="opg_id, accession or description, e.g. Escherichia phage T4…">
-      </label>
+      <div class="leadrow">
+        <label class="bigsearch">
+          <span class="sr">Search by ID, accession, name, taxonomy or host</span>
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><circle cx="8.500" cy="8.500" r="5.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.500 4.500" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="q" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="ID, accession, name, taxonomy or host, e.g. Microviricetes, Escherichia, MZ144867…">
+        </label>
+        <div class="leaddl">
+          <p id="dl-scope" class="dlscope" aria-live="polite"></p>
+          <div class="actions">
+            <button type="button" id="dl-tsv" class="btn onbrand">Download Metadata</button>
+            <button type="button" id="dl-fa" class="btn onbrand">Download Sequences</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -95,8 +106,9 @@
         <div class="selrow">
           <p id="count" class="count" aria-live="polite">Loading genomes…</p>
           <div class="actions">
-            <button type="button" id="dl-tsv" class="btn">Download Metadata</button>
-            <button type="button" id="dl-fa" class="btn">Download Sequences</button>
+            <a id="to-stats" class="btn" data-tab="statistics" href="#/statistics">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2 14V8h3v6zm4.500 0V2h3v12zM11 14V5h3v9z" fill="currentColor"/></svg>
+              <span id="to-stats-text">Statistics of All Genomes</span></a>
             <button type="button" id="cli-toggle" class="btn ghost" aria-expanded="false" aria-controls="clipanel">Command Line</button>
           </div>
         </div>
@@ -175,11 +187,11 @@
   </div>
 </section>
 
-<!-- ───────────── Subsets ───────────── -->
-<section id="view-subsets" class="view" hidden>
+<!-- ───────────── Training Sets ───────────── -->
+<section id="view-training" class="view" hidden>
   <div class="wrap prose wideprose">
-    <h1>Subsets</h1>
-    <p class="intro">Named selections of the complete set, each defined by one condition. Open a subset in Browse to inspect it, or run its command to download exactly the same genomes.</p>
+    <h1>Training Sets</h1>
+    <p class="intro">Named selections of the complete set that were used to train or evaluate models, each defined by one condition. Open a set in Browse to inspect it, or run its command to download exactly the same genomes.</p>
     <div id="subsets" aria-live="polite"><p class="none">Loading…</p></div>
     <h2 id="make-subset">Make your own</h2>
     <p>Set conditions in <a href="#/browse">Browse</a>, then press Command Line. The command downloads the sequences and metadata of that selection and writes a <code>manifest.json</code> with the release, the condition, the genome count and a checksum, so the same set can be rebuilt later.</p>

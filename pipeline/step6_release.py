@@ -17,6 +17,7 @@ step6_release.py -- STEP 6 공개 파일 (전체 DB + complete 세트)
     members.tsv                       묶인 서열: seq_key, opg_id, 역할 (representative / 99% identity / circular rotation)
   README.md, columns.tsv, summary.json, opg_export.py
   LICENSE.md, SOURCES.tsv, licenses/, hf_dataset_card.md   출처·라이선스 (sources.py)
+  --docs-only: 표·서열은 건드리지 않고 문서(README, LICENSE, SOURCES, dataset card)만 다시 쓴다.
 
 genome 1행의 값 채우기
   대표 record(대표 서열의 대표 accession) 값을 먼저 쓰고, 빈 칸만 같은 genome의 다른 record에서 채운다.
@@ -368,8 +369,8 @@ def write_tables(R, out, threads, records, genomes, useq, clus, gen5):
     return pq_ok
 
 
-def write_summary_and_docs(a, R, records, genomes, useq, renamed, stats, criteria, pq_ok):
-    """summary.json, README.md, LICENSE.md, SOURCES.tsv, HF dataset card."""
+def write_summary(a, R, records, genomes, useq, renamed, stats, criteria, pq_ok):
+    """summary.json: 건수·기준·검사. 문서(README 등)는 이 파일만으로 다시 만들 수 있다."""
     s2 = {s: json.loads((R / "step2" / f"{s}.summary.json").read_text())
           for s in STEP2_SOURCES if (R / "step2" / f"{s}.summary.json").exists()}
     s4 = json.loads((R / "step4/summary.json").read_text())
@@ -409,17 +410,22 @@ def write_summary_and_docs(a, R, records, genomes, useq, renamed, stats, criteri
         "checks": dict(stats),
     }
     write_json(a.out / "summary.json", summary)
-    body = readme(a.version, summary, criteria, s5) + "\n" + sources.readme_section()
+    return summary
+
+
+def write_docs(a, summary):
+    """README.md, LICENSE.md, SOURCES.tsv, licenses/, HF dataset card (summary.json과 sources.py에서)."""
+    body = readme(a.version, summary) + "\n" + sources.readme_section()
     (a.out / "README.md").write_text(body, encoding="utf-8")
     (a.out / "SOURCES.tsv").write_text(sources.sources_tsv(), encoding="utf-8")
     (a.out / "LICENSE.md").write_text(sources.license_md(a.version, a.data_license), encoding="utf-8")
     (a.out / "licenses").mkdir(exist_ok=True)
     shutil.copy2(Path(__file__).resolve().parent.parent / "licenses" / "Apache-2.0.txt", a.out / "licenses" / "Apache-2.0.txt")
     (a.out / "hf_dataset_card.md").write_text(sources.hf_card(a.version, a.data_license, body, a.hf_repo), encoding="utf-8")
-    print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 
-def readme(ver, s, criteria, s5):
+def readme(ver, s):
+    criteria, dedup = s["criteria"], s["dedup_params"]
     crit = "\n".join(f"| {k} | {v} |" for k, v in criteria["complete"].items())
     basis = "\n".join(f"| `{k}` | {v} |" for k, v in criteria["phage_basis"].items())
     md = "\n".join(f"| {k} | {v['md']:,} | {v['now']:,} | {v['diff']:+,} |" for k, v in s["md comparison"].items())
@@ -493,8 +499,8 @@ before cross-source de-duplication):
 3. **Identical sequences** (either strand) → one `seq_key`. Non-ACGT characters are counted in `n_non_acgt`.
 4. **Complete** and **basis** as above.
 5. **Complete set de-duplication**
-   - MMseqs2 `{s5['params']['mmseqs']}`: the shorter sequence must be ≥99% covered at ≥99% identity.
-   - minimap2 `{s5['params']['minimap2']}`: circular genomes that differ only in start position.
+   - MMseqs2 `{dedup['mmseqs']}`: the shorter sequence must be ≥99% covered at ≥99% identity.
+   - minimap2 `{dedup['minimap2']}`: circular genomes that differ only in start position.
    - One representative per group: NCBI RefSeq > NCBI GenBank > longer.
    - opg_id is kept across releases (registry keyed by sequence).
 6. No length limit.
@@ -577,14 +583,22 @@ def main():
     ap.add_argument("--threads", type=int, default=THREADS)
     ap.add_argument("--data-license", default="CC-BY-4.0", help="OpenPhageome이 만든 부분의 라이선스")
     ap.add_argument("--hf-repo", default="CSBL-at-Korea-University/OpenPhageome", help="HF dataset repo (dataset card 링크용)")
+    ap.add_argument("--docs-only", action="store_true",
+                    help="표·서열은 그대로 두고 문서만 다시 쓴다 (출처·인용 문구만 바뀌었을 때). 이미 있는 summary.json을 읽는다")
     a = ap.parse_args()
     R = a.root
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.docs_only:
+        write_docs(a, json.loads((a.out / "summary.json").read_text()))
+        print(f"docs rewritten in {a.out}: README.md, LICENSE.md, SOURCES.tsv, hf_dataset_card.md")
+        return
 
     records, by_key, renamed, useq, clus, gen5, criteria = load_records(R)
     genomes, stats = build_genomes(by_key, useq, clus, gen5)
     pq_ok = write_tables(R, a.out, a.threads, records, genomes, useq, clus, gen5)
-    write_summary_and_docs(a, R, records, genomes, useq, renamed, stats, criteria, pq_ok)
+    summary = write_summary(a, R, records, genomes, useq, renamed, stats, criteria, pq_ok)
+    write_docs(a, summary)
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

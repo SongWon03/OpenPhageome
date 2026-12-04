@@ -1,6 +1,6 @@
 {
-  "_how_to_add": "One entry per named subset. name = folder name for --out (letters, digits, _). where = SQL condition on complete/genomes (copy it from Browse > Command Line). links = optional list of {label, url}, e.g. the exported files on Hugging Face or the model that was trained on it. Remove \"example\": true when the entry is real.",
-  "subsets": [
+  "_how_to_add": "One entry per named training set. name = folder name for --out (letters, digits, _). where = SQL condition on complete/genomes (copy it from Browse > Command Line). links = optional list of {label, url}, e.g. the exported files on Hugging Face or the model that was trained on it. Remove \"example\": true when the entry is real.",
+  "sets": [
     {
       "name": "microviricetes",
       "title": "Microviricetes",

@@ -46,8 +46,8 @@ SOURCES = [
         "license": "Apache License 2.0 (dataset card of arcinstitute/opengenome2). Copy: licenses/Apache-2.0.txt. "
                    "Modifications by OpenPhageome: records were filtered, de-duplicated, re-identified (opg_id) and "
                    "combined with MetaVR metadata and other sources",
-        "cite": "Brixi G et al. (2025) Genome modeling and design across all domains of life with Evo 2. bioRxiv "
-                "doi:10.1101/2025.02.18.638918; Camargo AP et al. (2023) IMG/VR v4: an expanded database of uncultivated "
+        "cite": "Brixi G et al. (2026) Genome modelling and design across all domains of life with Evo 2. "
+                "Nature 652:1349-1361. doi:10.1038/s41586-026-10176-5; Camargo AP et al. (2023) IMG/VR v4: an expanded database of uncultivated "
                 "virus genomes within a framework of extensive functional, taxonomic, and ecological metadata. "
                 "Nucleic Acids Res 51(D1):D733-D743. doi:10.1093/nar/gkac1037",
     },
