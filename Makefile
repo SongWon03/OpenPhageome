@@ -1,6 +1,7 @@
 # OpenPhageome pipeline
 #   make release        step2 → step3 → step4 → step5 → release/$(VERSION)  (기본)
 #   make docs           release의 문서만 다시 쓰기 (README, LICENSE, SOURCES, dataset card)
+#   bash pipeline/publish.sh   Hugging Face 업로드 + 웹 사이트 갱신 (REMOVE=<HF 폴더>로 옛 폴더 삭제)
 #   make extract NAME=microviricetes WHERE="class = 'Microviricetes'"   complete 세트에서 조건으로 뽑기
 #   make serve          웹 페이지를 서버에서 띄워 보기 (PORT=8000)
 #   make site           GitHub Pages용 site_build/ (DATA_URL, RELEASE_REF 지정)

@@ -23,6 +23,8 @@ genome 1행의 값 채우기
   대표 record(대표 서열의 대표 accession) 값을 먼저 쓰고, 빈 칸만 같은 genome의 다른 record에서 채운다.
   다른 record 순서: 대표 서열과 같은 서열 > NCBI > PhageScope > MGV > GPD > OpenGenome2 > accession 순
   분류(realm…species)와 host는 칸 묶음째로 한 record에서 가져온다 (서로 다른 record 값이 섞이지 않게).
+  합쳐진 record끼리 class가 엇갈리면: 그 class를 주는 소스가 많은 쪽 > family까지 있는 쪽 > 위 순서.
+  엇갈린 값은 metadata의 taxonomy_conflict에 남는다.
 class 이름
   공개 파일의 class 칸은 현재 이름으로 통일한다 (CLASS_CURRENT). 소스가 준 원문은 taxonomy 칸에 남는다.
 host_genus
@@ -107,6 +109,24 @@ def baltimore(genome_type, cls):
         grp = CLASS_BALT[cls]
         return f"Group {grp} ({BALTIMORE[grp]})", "class"
     return "", ""
+
+
+def taxonomy_record(recs):
+    """genome의 분류를 가져올 record와, class가 엇갈리면 {class: [소스]}.
+    recs는 이미 대표 서열 > 소스 순서로 정렬되어 있다. class가 하나면 그 첫 record (예전과 같음).
+    엇갈리면 (1) 그 class를 주는 소스가 더 많은 쪽 (2) family까지 있는 쪽 (3) 정렬 순서가 앞선 쪽."""
+    withc = [r for r in recs if r.get("class")]
+    if not withc:
+        return next((r for r in recs if any(r.get(t) for t in TAX_RANKS)), None), None
+    classes = {}
+    for i, r in enumerate(withc):
+        c = classes.setdefault(r["class"], {"src": set(), "family": False, "first": i})
+        c["src"].add(r["source"]); c["family"] |= bool(r.get("family"))
+    if len(classes) == 1:
+        return withc[0], None
+    best = max(classes, key=lambda k: (len(classes[k]["src"]), classes[k]["family"], -classes[k]["first"]))
+    tr = next(r for r in withc if r["class"] == best and (r.get("family") or not classes[best]["family"]))
+    return tr, {k: sorted(v["src"], key=lambda x: SRC_PRI.get(x, 9)) for k, v in classes.items()}
 
 
 def host_genus(r):
@@ -262,8 +282,13 @@ def build_genomes(by_key, useq, clus, gen5):
         meta = {"representative": f"{rep['source']}:{rep['accession']}"}
         row = {c: rep.get(c, "") for c in GENOME_COLS if c in rep}
 
-        # 분류: class가 있는 첫 record (없으면 아무 계급이라도 있는 첫 record)
-        tr = next((r for r in recs if r.get("class")), None) or next((r for r in recs if any(r.get(t) for t in TAX_RANKS)), None)
+        # 분류: class가 있는 첫 record. 합쳐진 record끼리 class가 엇갈리면 taxonomy_record의 규칙으로
+        tr, conflict = taxonomy_record(recs)
+        if conflict:
+            meta["taxonomy_conflict"] = conflict
+            stats["class conflict among merged records"] += 1
+            if tr is not next(r for r in recs if r.get("class")):
+                stats["class chosen by agreement, not source order"] += 1
         for t in TAX_RANKS + ["taxonomy_status"]:
             row[t] = tr.get(t, "") if tr else ""
         if tr is not None and tr is not rep:
@@ -522,6 +547,9 @@ before cross-source de-duplication):
 - PhageScope host names are matched to current NCBI Taxonomy scientific names only. A host written under an
   earlier name (for example Firmicutes) is not resolved to a domain, so an unclassified record whose only
   evidence is such a host has no bacterial-virus basis and stays in `all/` only.
+- When the records merged into one genome disagree on the class, the genome takes the class given by more source
+  databases, then the one that also gives a family, then the usual source order
+  ({s['checks'].get('class conflict among merged records', 0):,} genomes; both values are kept in `metadata` as `taxonomy_conflict`).
 - `class` uses the current name: records that a source labels Malgrandaviricetes are written as Microviricetes
   (the source's own lineage text is kept in `taxonomy`). Ranks below class are as each source gives them, so
   earlier names (order Petitvirales, family Microviridae) and current ones appear side by side.
